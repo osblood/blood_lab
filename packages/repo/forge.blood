@@ -1,0 +1,112 @@
+/// Pure-Blood Forgejo REST API client over `http.Client` (pure Blood TLS 1.3, zero OpenSSL, zero curl).
+namespace lab_repo
+
+pub struct ForgeConfig {
+    pub base_url: str,
+    pub token: str,
+}
+
+@derive(std.Json)
+pub struct ForgeUser {
+    pub login: str = "",
+    pub full_name: str = "",
+    pub email: str = "",
+}
+
+@derive(std.Json)
+pub struct ForgeRepo {
+    pub full_name: str = "",
+    pub name: str = "",
+    pub description: str = "",
+    pub private: bool = false,
+    pub clone_url: str = "",
+    pub default_branch: str = "",
+}
+
+@derive(std.Json)
+priv struct SearchPayload {
+    pub data: Vec<ForgeRepo> = [],
+}
+
+priv fn forge_url(cfg: ForgeConfig, api_path: str) -> str {
+    "${lab_core.trim_end_matches(cfg.base_url, "/")}/api/v1$api_path"
+}
+
+priv fn url_encode_query(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for b in std.bytes.of_str(s) {
+        let safe = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 95 || b == 46 || b == 126
+        if safe {
+            out.push_byte(b)
+        } else {
+            out.push_str("%${std.enc.hex_str([b])}")
+        }
+    }
+    out.to_str() catch { _ => s.clone() }
+}
+
+priv fn forge_send(cfg: ForgeConfig, req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { RepoError } {
+    let r = req.clone().with_header("Accept", "application/json") catch { _ => fail RepoError { text: "invalid Accept header" } }
+    if !cfg.token.is_empty() {
+        r = r.with_header("Authorization", "token ${cfg.token}") catch { _ => fail RepoError { text: "invalid Authorization header" } }
+    }
+    let results = http.Client.execute_all([r], 1)
+    if results.is_empty() { fail RepoError { text: "Forgejo HTTP returned no response" } }
+    match results[0] {
+        .Ok(resp) => {
+            if resp.status >= 400 {
+                let msg = (std.text.from_utf8(resp.body.clone()) catch { _ => "" }).trim().clone()
+                fail RepoError { text: "Forgejo HTTP ${resp.status}: $msg" }
+            }
+            resp.clone()
+        },
+        .Err(e) => fail RepoError { text: "Forgejo request failed: ${e.describe()}" },
+    }
+}
+
+/// Return the authenticated Forgejo user (`GET /api/v1/user`).
+pub fn forge_whoami(cfg: ForgeConfig) -> ForgeUser needs { http.Client } fails { RepoError } {
+    let resp = forge_send(cfg, http.ClientRequest.get(forge_url(cfg, "/user")))?
+    let text = std.text.from_utf8(resp.body) catch { _ => fail RepoError { text: "non-UTF8 Forgejo user response" } }
+    std.json.decode<ForgeUser>(text) catch { e => fail RepoError { text: "bad Forgejo user JSON: ${e.format()}" } }
+}
+
+/// Search Forgejo repositories (`GET /api/v1/repos/search`).
+pub fn forge_find(cfg: ForgeConfig, query: str, limit: u64) -> Vec<ForgeRepo> needs { http.Client } fails { RepoError } {
+    let q = url_encode_query(query)
+    let resp = forge_send(cfg, http.ClientRequest.get(forge_url(cfg, "/repos/search?q=$q&limit=$limit")))?
+    let text = std.text.from_utf8(resp.body) catch { _ => fail RepoError { text: "non-UTF8 Forgejo search response" } }
+    let payload = std.json.decode<SearchPayload>(text) catch { e => fail RepoError { text: "bad Forgejo search JSON: ${e.format()}" } }
+    payload.data
+}
+
+/// Fetch repository metadata (`GET /api/v1/repos/<owner>/<name>`).
+pub fn forge_info(cfg: ForgeConfig, owner_repo: str) -> ForgeRepo needs { http.Client } fails { RepoError } {
+    let resp = forge_send(cfg, http.ClientRequest.get(forge_url(cfg, "/repos/$owner_repo")))?
+    let text = std.text.from_utf8(resp.body) catch { _ => fail RepoError { text: "non-UTF8 Forgejo repo response" } }
+    std.json.decode<ForgeRepo>(text) catch { e => fail RepoError { text: "bad Forgejo repo JSON: ${e.format()}" } }
+}
+
+/// Create a repository under `org` (or under the authenticated user if `org` is empty).
+pub fn forge_create(cfg: ForgeConfig, org: str, name: str, description: str, is_private: bool, default_branch: str) -> ForgeRepo needs { http.Client } fails { RepoError } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("name", name)
+    w.field_str("description", description)
+    w.field_bool("private", is_private)
+    w.field_bool("auto_init", true)
+    if !default_branch.is_empty() { w.field_str("default_branch", default_branch) }
+    w.end_object()
+    let body = std.bytes.of_str(std.json.Writer.finish(move w))
+    let path = if org.is_empty() { "/user/repos" } else { "/orgs/$org/repos" }
+    let req = http.ClientRequest.post(forge_url(cfg, path))
+        .with_header("Content-Type", "application/json") catch { _ => fail RepoError { text: "invalid Content-Type header" } }
+    let resp = forge_send(cfg, req.with_bytes_body(move body))?
+    let text = std.text.from_utf8(resp.body) catch { _ => fail RepoError { text: "non-UTF8 Forgejo create response" } }
+    std.json.decode<ForgeRepo>(text) catch { e => fail RepoError { text: "bad Forgejo create JSON: ${e.format()}" } }
+}
+
+/// Delete a repository (`DELETE /api/v1/repos/<owner>/<name>`).
+pub fn forge_delete(cfg: ForgeConfig, owner_repo: str) needs { http.Client } fails { RepoError } {
+    let _ = forge_send(cfg, http.ClientRequest.delete(forge_url(cfg, "/repos/$owner_repo")))?
+}

@@ -1,0 +1,125 @@
+/// Minimal HTTP/1.1 JSON-RPC 2.0 client over Unix domain sockets (`rpc.sock`).
+/// Used to talk directly to `hero_router` (`/api/secrets/rpc`) and `hero_proc` (`/api/jobs/rpc`, `/api/system/rpc`, `/api/logs/rpc`)
+/// without shelling out to `curl`.
+namespace lab_core
+
+pub struct RpcError {
+    pub code: i64 = -1,
+    pub text: str,
+}
+
+pub struct HttpReply {
+    pub status: u64,
+    pub headers: str,
+    pub body: str,
+}
+
+/// Build an HTTP/1.1 POST request with `Connection: close`.
+pub fn build_http_post(path: str, body: str) -> Vec<u8> {
+    let body_bytes = std.bytes.of_str(body)
+    let head = "POST $path HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: ${body_bytes.len()}\r\nConnection: close\r\n\r\n"
+    let out = std.bytes.Bytes.with_capacity(head.len() + body_bytes.len())
+    out.push_str(head)
+    out.push_bytes(body_bytes)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn parse_hex_u64(s: str) -> Option<u64> {
+    let t = s.trim()
+    if t.is_empty() { return .None }
+    let acc: u64 = 0
+    for b in std.bytes.of_str(t) {
+        let d: u64 = if b >= 48 && b <= 57 { (b - 48).to_u64() }
+            else if b >= 97 && b <= 102 { (b - 87).to_u64() }
+            else if b >= 65 && b <= 70 { (b - 55).to_u64() }
+            else if b == 59 { break } // chunk extension `;...`
+            else { return .None }
+        acc = (acc << 4) | d
+    }
+    .Some(acc)
+}
+
+/// Decode an HTTP/1.1 `Transfer-Encoding: chunked` body.
+pub fn decode_chunked(raw: str) -> str fails { RpcError } {
+    let out = std.bytes.Bytes.new()
+    let pos: u64 = 0
+    while pos < raw.len() {
+        let crlf = raw.find_from("\r\n", pos) catch { _ => fail RpcError { text: "malformed chunked response (missing size CRLF)" } }
+        let size_str = raw[pos..crlf]
+        let .Some(sz) = parse_hex_u64(size_str) else { fail RpcError { text: "invalid chunk size '$size_str'" } }
+        pos = crlf + 2
+        if sz == 0 { break }
+        if pos + sz > raw.len() { fail RpcError { text: "truncated chunked response" } }
+        out.push_str(raw[pos..pos + sz])
+        pos += sz
+        if pos + 2 <= raw.len() && raw[pos..pos + 2] == "\r\n" { pos += 2 }
+    }
+    out.to_str() catch { _ => fail RpcError { text: "non-UTF8 chunked body" } }
+}
+
+/// Parse a raw HTTP/1.1 response string into status, headers, and decoded body.
+pub fn parse_http_response(raw: str) -> HttpReply fails { RpcError } {
+    let split = raw.find_from("\r\n\r\n", 0) catch { _ => fail RpcError { text: "invalid HTTP response (no header boundary)" } }
+    let headers = raw[0..split].clone()
+    let body_raw = raw[split + 4..raw.len()].clone()
+    let first_line_end = headers.find_from("\r\n", 0) catch { _ => headers.len() }
+    let status_line = headers[0..first_line_end].clone()
+    let parts = status_line.split(" ")
+    if parts.len() < 2 { fail RpcError { text: "invalid HTTP status line: $status_line" } }
+    let status = std.num.parse_u64(parts[1]) catch { _ => fail RpcError { text: "invalid HTTP status code: ${parts[1]}" } }
+    let is_chunked = headers.contains("Transfer-Encoding: chunked") || headers.contains("transfer-encoding: chunked")
+    let body = if is_chunked { decode_chunked(body_raw)? } else { body_raw }
+    HttpReply { status, headers, body }
+}
+
+/// Extract the raw JSON `result` slice from a JSON-RPC 2.0 envelope, or fail with `RpcError`.
+pub fn unwrap_jsonrpc_result(body: str) -> str fails { RpcError } {
+    let bytes = std.bytes.of_str(body)
+    let cur = std.json.Cursor.new(bytes)
+    let err_opt = cur.opt_field("error") catch { e => fail RpcError { text: "invalid JSON-RPC response: ${e.format()}" } }
+    if err_opt is .Some(err_c) {
+        let code = err_c.i64_or("code", -1) catch { _ => -1 }
+        let msg = err_c.str_or("message", "RPC error") catch { _ => "RPC error" }
+        fail RpcError { code, text: msg }
+    }
+    let res_opt = cur.opt_field("result") catch { e => fail RpcError { text: "invalid JSON-RPC response: ${e.format()}" } }
+    let .Some(res_c) = res_opt else { fail RpcError { text: "JSON-RPC response missing both result and error" } }
+    let raw_bytes = res_c.raw() catch { e => fail RpcError { text: "cannot read JSON-RPC result: ${e.format()}" } }
+    std.text.from_utf8(raw_bytes.to_vec()) catch { _ => fail RpcError { text: "non-UTF8 JSON-RPC result" } }
+}
+
+/// Send one JSON-RPC 2.0 call to a Unix domain socket HTTP endpoint (`rpc.sock`) and return the raw JSON `result`.
+pub fn unix_jsonrpc(sock_path: str, http_path: str, method: str, params_json: str) -> str needs { std.sys.Net, std.sys.Unix } fails { RpcError } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("jsonrpc", "2.0")
+    w.field_u64("id", 1)
+    w.field_str("method", method)
+    w.field_raw("params", params_json) catch { e => fail RpcError { text: "invalid params JSON: ${e.format()}" } }
+    w.end_object()
+    let req_body = std.json.Writer.finish(move w)
+    let req_bytes = build_http_post(http_path, req_body)
+
+    let fd = std.sys.Unix.connect(sock_path) catch {
+        std.sys.IoError { kind, .. } => fail RpcError { code: -32058, text: "cannot connect to $sock_path ($kind)" }
+    }
+    defer std.sys.Net.close_quiet(move fd)
+
+    std.sys.Net.send(fd, req_bytes) catch {
+        std.sys.IoError { kind, .. } => fail RpcError { text: "send failed on $sock_path ($kind)" }
+    }
+
+    let rx = std.bytes.Bytes.new()
+    while true {
+        let got = std.sys.Net.recv_upto(fd, mut rx, 65536) catch {
+            std.sys.IoError { kind, .. } => fail RpcError { text: "recv failed on $sock_path ($kind)" }
+        }
+        if got == 0 { break }
+    }
+    let raw = rx.to_str() catch { _ => fail RpcError { text: "non-UTF8 HTTP response from $sock_path" } }
+    let reply = parse_http_response(raw)?
+    if reply.status < 200 || reply.status >= 300 {
+        fail RpcError { code: reply.status.to_i64(), text: "HTTP ${reply.status} from $sock_path$http_path: ${reply.body.trim()}" }
+    }
+    unwrap_jsonrpc_result(reply.body)?
+}

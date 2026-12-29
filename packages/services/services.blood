@@ -1,0 +1,115 @@
+/// Direct `hero_proc` supervisor client over Unix JSON-RPC (`$PATH_SOCKETS/local/hero_proc/rpc.sock`)
+/// with CLI fallback for streaming/formatted operations.
+namespace lab_services
+
+pub struct ServicesError { pub text: str }
+
+@derive(std.Json)
+pub struct ServiceStatus {
+    pub name: str = "",
+    pub state: str = "unknown",
+    pub exit_code: i64 = 0,
+    pub restarts: u64 = 0,
+    pub error: str = "",
+}
+
+@derive(std.Json)
+pub struct ProcSummary {
+    pub alive: bool = false,
+    pub total: u64 = 0,
+    pub running: u64 = 0,
+    pub stopped: u64 = 0,
+    pub failed: u64 = 0,
+}
+
+/// Default `hero_proc` JSON-RPC socket derived from `$HOME/hero`.
+pub fn proc_sock(paths: lab_core.Paths) -> str {
+    "${paths.sockets}/local/hero_proc/rpc.sock"
+}
+
+priv fn call_proc(paths: lab_core.Paths, domain: str, method: str, params_json: str) -> str needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let sock = proc_sock(paths)
+    lab_core.unix_jsonrpc(sock, "/api/$domain/rpc", method, params_json) catch {
+        lab_core.RpcError { code, text } => {
+            if code == -32058 {
+                fail ServicesError { text: "hero_proc does not answer on $sock — start it with `hero_proc --server` or `blood_lab init`" }
+            }
+            fail ServicesError { text }
+        }
+    }
+}
+
+/// Check if `hero_proc` daemon is alive.
+pub fn proc_alive(paths: lab_core.Paths) -> bool needs { std.sys.Net, std.sys.Unix } {
+    let raw = call_proc(paths, "system", "ping", "{}") catch { _ => return false }
+    std.json.decode<bool>(raw) catch { _ => raw.trim() == "true" }
+}
+
+/// List all registered service names in `hero_proc`.
+pub fn service_names(paths: lab_core.Paths) -> Vec<str> needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let raw = call_proc(paths, "jobs", "service_list", "{}")?
+    let names = std.json.decode<Vec<str>>(raw) catch { e => fail ServicesError { text: "bad service_list response: ${e.format()}" } }
+    names.sort()
+    names
+}
+
+/// Query status of one service in `hero_proc`.
+pub fn service_status(paths: lab_core.Paths, name: str) -> ServiceStatus needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("name", name)
+    w.end_object()
+    let raw = call_proc(paths, "jobs", "service_status", std.json.Writer.finish(move w))?
+    std.json.decode<ServiceStatus>(raw) catch { e => fail ServicesError { text: "bad service_status response for '$name': ${e.format()}" } }
+}
+
+/// Query status of every registered service in `hero_proc`.
+pub fn list_statuses(paths: lab_core.Paths) -> Vec<ServiceStatus> needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let names = service_names(paths)?
+    let out: Vec<ServiceStatus> = []
+    for n in names {
+        let st = service_status(paths, n) catch { _ => ServiceStatus { name: n.clone(), state: "unknown" } }
+        out.push(st)
+    }
+    out
+}
+
+/// Summarize running/stopped/failed counts from a status list.
+pub fn summarize(alive: bool, statuses: [ServiceStatus]) -> ProcSummary {
+    let s = ProcSummary { alive, total: statuses.len() }
+    for st in statuses {
+        if st.state == "running" { s.running += 1 }
+        else if st.state == "failed" { s.failed += 1 }
+        else { s.stopped += 1 }
+    }
+    s
+}
+
+/// Run a lifecycle action (`start`, `stop`, `restart`, `kill`) against a service in `hero_proc`.
+pub fn service_action(paths: lab_core.Paths, name: str, action: str) -> str needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let method = if action == "start" { "service_start" }
+        else if action == "stop" { "service_stop" }
+        else if action == "restart" { "service_restart" }
+        else if action == "kill" { "service_kill" }
+        else { fail ServicesError { text: "unknown service action '$action' (expected start, stop, restart, kill)" } }
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("name", name)
+    w.end_object()
+    call_proc(paths, "jobs", method, std.json.Writer.finish(move w))?
+}
+
+/// Read recent log lines for a service via `hero_proc` CLI.
+pub fn service_logs(paths: lab_core.Paths, name: str, lines: u64) -> str needs { std.sys.Process, std.sys.Fs } fails { ServicesError } {
+    let bin = "${paths.bin}/hero_proc"
+    let prog = if std.sys.Fs.exists(bin) catch { _ => false } { bin } else { "hero_proc" }
+    let out = std.sys.Process.run_status(std.sys.Command {
+        args: ["service", "logs", name.clone(), "-n", "$lines"],
+        timeout_ns: 30_000_000_000,
+        ..std.sys.command(prog)
+    }) catch { std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot run hero_proc logs: $kind" } }
+    if !(out.status is .Code(0)) {
+        fail ServicesError { text: "${out.stderr}${out.stdout}".trim().clone() }
+    }
+    out.stdout.clone()
+}

@@ -1,0 +1,53 @@
+namespace lab_skills
+
+test "combine_stamp formats single and multi-repo stamps" {
+    assert combine_stamp("abc123\n", .None) == "abc123"
+    assert combine_stamp("abc123", .Some("def456")) == "abc123+blood_skills=def456"
+    assert combine_stamp("abc123", .Some("")) == "abc123"
+}
+
+test "merge_personal_md preserves user notes below marker" {
+    let prev = "old header\n<!-- personal:begin -->\nmy custom rule\n"
+    let merged = merge_personal_md("new header", .Some(prev))
+    assert merged.starts_with("new header\n<!-- personal:begin -->\nmy custom rule")
+    assert !merged.contains("old header")
+}
+
+test "sync_to_home writes Claude and AGY skills, assets, stamp, and removes stale dirs" {
+    provide { std.sys.MemFs() } {
+        // Set up hero_skills + blood_skills in memory
+        std.sys.Fs.make_dir_all("/code/hero_skills/skills/core_tool/references")?
+        std.sys.Fs.write_atomic("/code/hero_skills/skills/core_tool/core_tool.md", std.bytes.of_str("# Core\nSee /skill:blood_demo\n"))?
+        std.sys.Fs.write_atomic("/code/hero_skills/skills/core_tool/core_tool.toml", std.bytes.of_str("description = \"Core tool\"\ntags = [\"core\"]\ntechnology = [\"rust\"]\npurposes = [\"run core\"]\n"))?
+        std.sys.Fs.write_atomic("/code/hero_skills/skills/core_tool/references/guide.md", std.bytes.of_str("Guide body"))?
+
+        std.sys.Fs.make_dir_all("/code/blood_skills/skills/blood_demo")?
+        std.sys.Fs.write_atomic("/code/blood_skills/skills/blood_demo/blood_demo.md", std.bytes.of_str("# Blood Demo\nUse /skill:core_tool\n"))?
+        std.sys.Fs.write_atomic("/code/blood_skills/skills/blood_demo/blood_demo.toml", std.bytes.of_str("description = \"Blood demo\"\ntags = [\"build\"]\ntechnology = [\"blood\"]\npurposes = [\"build blood\"]\n"))?
+
+        // Pre-seed a stale skill and a personal CLAUDE.md
+        std.sys.Fs.make_dir_all("/home/u/.claude/skills/stale_old")?
+        std.sys.Fs.write_atomic("/home/u/.claude/skills/stale_old/SKILL.md", std.bytes.of_str("old"))?
+
+        let roots = active_roots("/code")?
+        let dry = sync_to_home(roots, "/home/u", "aaa+blood_skills=bbb", SyncOptions { dry_run: true })?
+        assert dry.dry_run
+        assert dry.total_skills == 2
+        assert std.sys.Fs.exists("/home/u/.claude/skills/stale_old")?
+
+        let rep = sync_to_home(roots, "/home/u", "aaa+blood_skills=bbb", SyncOptions {})?
+        assert rep.written_claude == 2
+        assert rep.written_agy == 2
+        assert rep.removed_stale == 1
+        assert !(std.sys.Fs.exists("/home/u/.claude/skills/stale_old")?)
+        let claude_md = std.sys.Fs.read_text("/home/u/.claude/skills/core_tool/SKILL.md")?
+        assert claude_md.contains("name: core_tool")
+        assert claude_md.contains("/skill:blood_demo")
+        assert std.sys.Fs.read_text("/home/u/.claude/skills/core_tool/references/guide.md")? == "Guide body"
+
+        let agy_md = std.sys.Fs.read_text("/home/u/.gemini/config/skills/blood-demo/SKILL.md")?
+        assert agy_md.contains("name: blood-demo")
+        assert agy_md.contains("/skill:core-tool")
+        assert std.sys.Fs.read_text("/home/u/.claude/skills/.lab-stamp")? == "aaa+blood_skills=bbb\n"
+    }
+}

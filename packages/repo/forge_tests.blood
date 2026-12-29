@@ -1,0 +1,8 @@
+namespace lab_repo
+
+test "forge_url trims trailing slashes and url_encode_query escapes spaces" {
+    let cfg = ForgeConfig { base_url: "https://forge.ourworld.tf/", token: "" }
+    assert forge_url(cfg, "/user") == "https://forge.ourworld.tf/api/v1/user"
+    assert url_encode_query("blood lab") == "blood%20lab"
+    assert url_encode_query("hero_lab-1.0") == "hero_lab-1.0"
+}

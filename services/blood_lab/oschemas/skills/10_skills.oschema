@@ -1,0 +1,33 @@
+# blood_lab.skills — multi-repo skills discovery, validation, and sync.
+
+SkillItem = {
+  name: str
+  source: str
+  description: str
+  tags: [str]
+  technology: [str]
+}
+
+ValidationResult = {
+  total: u64
+  ok: bool
+  issues: [str]
+}
+
+SyncResult = {
+  total_skills: u64
+  written_claude: u64
+  written_agy: u64
+  removed_stale: u64
+  stamp: str
+  dry_run: bool
+}
+
+service SkillsService {
+  version:     "0.1.0"
+  description: "Multi-repo Hero + Blood skills discovery, validation, and sync."
+
+  skills_list() -> [SkillItem]              # List all loaded skills across hero_skills and blood_skills.
+  skills_validate() -> ValidationResult     # Validate all skills across active roots.
+  skills_sync(dry_run: bool) -> SyncResult  # Sync skills to Claude and AGY (dry_run skips disk writes).
+}

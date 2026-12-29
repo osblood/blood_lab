@@ -1,0 +1,69 @@
+/// Live RPC implementation of `blood_lab.services.ServicesApi`.
+namespace lab.services
+
+priv fn to_svc(s: lab_services.ServiceStatus) -> ServiceItem {
+    ServiceItem { name: s.name.clone(), state: s.state.clone(), exit_code: s.exit_code, restarts: s.restarts, error: s.error.clone() }
+}
+
+priv fn to_keep(k: lab_services.KeepEntry) -> KeepItem {
+    KeepItem { service: k.service.clone(), commit: k.commit.clone(), note: k.note.clone() }
+}
+
+priv fn svc_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
+
+pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.Fs, std.sys.Net } {
+    fn service_list() -> std.Vec<ServiceItem> fails { rpcbin.Fault } {
+        let items = provide { std.sys.Unix.Live } {
+            lab_services.list_statuses(paths) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+        let out: std.Vec<ServiceItem> = []
+        for s in items { out.push(to_svc(s)) }
+        out
+    }
+
+    fn service_status(name: str) -> ServiceItem fails { rpcbin.Fault } {
+        let s = provide { std.sys.Unix.Live } {
+            lab_services.service_status(paths, name) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+        to_svc(s)
+    }
+
+    fn service_start(name: str) -> bool fails { rpcbin.Fault } {
+        provide { std.sys.Unix.Live } {
+            let _ = lab_services.service_action(paths, name, "start") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+        true
+    }
+
+    fn service_stop(name: str) -> bool fails { rpcbin.Fault } {
+        provide { std.sys.Unix.Live } {
+            let _ = lab_services.service_action(paths, name, "stop") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+        true
+    }
+
+    fn service_restart(name: str) -> bool fails { rpcbin.Fault } {
+        provide { std.sys.Unix.Live } {
+            let _ = lab_services.service_action(paths, name, "restart") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+        true
+    }
+
+    fn keep_list() -> std.Vec<KeepItem> fails { rpcbin.Fault } {
+        let ks = lab_services.load_keeps(lab_services.keeps_file(paths)) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        let out: std.Vec<KeepItem> = []
+        for k in ks { out.push(to_keep(k)) }
+        out
+    }
+
+    fn keep_set(req: KeepSetReq) -> std.Vec<KeepItem> fails { rpcbin.Fault } {
+        let ks = lab_services.set_keep(lab_services.keeps_file(paths), req.service, req.commit, req.note) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        let out: std.Vec<KeepItem> = []
+        for k in ks { out.push(to_keep(k)) }
+        out
+    }
+
+    fn keep_clear(r#service: str) -> bool fails { rpcbin.Fault } {
+        lab_services.clear_keep(lab_services.keeps_file(paths), r#service) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+    }
+}

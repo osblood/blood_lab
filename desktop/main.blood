@@ -1,0 +1,30 @@
+/// Live desktop entry point for `blood_lab_app` (launched via `blood_lab --ui`).
+namespace lab_app
+
+priv fn load_live_state(paths: lab_core.Paths) -> Model needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process } {
+    let m = Model.new(paths.clone(), true)
+    m.proc_alive = lab_services.proc_alive(paths)
+    if m.proc_alive {
+        m.services = lab_services.list_statuses(paths) catch { _ => [] }
+    }
+    m.keeps = lab_services.load_keeps(lab_services.keeps_file(paths)) catch { _ => [] }
+    let raw_repos = lab_repo.scan_local_repos(paths.code)
+    for r in raw_repos { m.repos.push(lab_repo.inspect_repo(r)) }
+    if (try lab_skills.active_roots(paths.code)) is .Ok(roots) {
+        let res = lab_skills.load_from_roots(roots)
+        for sk in res.skills { m.skills.push(sk.summary()) }
+        m.skill_issues = res.issues
+    }
+    let sock = lab_secrets.router_sock(paths)
+    if (try lab_secrets.status(sock)) is .Ok(st) { m.secret_status = st }
+    if (try lab_secrets.list_keys(sock, .None)) is .Ok(ks) { m.secrets = ks }
+    m
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let paths = lab_core.paths()
+        let model = load_live_state(paths)
+        ui.app.run("blood_lab", 1120.0, 760.0, move model, draw_app, apply_pure)
+    }
+}

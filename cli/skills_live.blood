@@ -1,0 +1,50 @@
+/// Live RPC implementation of `blood_lab.skills.SkillsApi`.
+namespace lab.skills
+
+priv fn sk_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
+
+pub layer SkillsApi.Live(paths: lab_core.Paths, home: str): SkillsApi needs { std.sys.Fs, std.sys.Process } {
+    fn skills_list() -> std.Vec<SkillItem> fails { rpcbin.Fault } {
+        let roots = lab_skills.active_roots(paths.code) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }
+        let res = lab_skills.load_from_roots(roots)
+        let out: std.Vec<SkillItem> = []
+        for s in res.skills {
+            out.push(SkillItem {
+                name: s.name.clone(),
+                source: s.source.clone(),
+                description: s.description.clone(),
+                tags: s.tags.clone(),
+                technology: s.technology.clone(),
+            })
+        }
+        out
+    }
+
+    fn skills_validate() -> ValidationResult fails { rpcbin.Fault } {
+        let roots = lab_skills.active_roots(paths.code) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }
+        let res = lab_skills.load_from_roots(roots)
+        ValidationResult {
+            total: res.skills.len(),
+            ok: res.issues.is_empty(),
+            issues: res.issues,
+        }
+    }
+
+    fn skills_sync(dry_run: bool) -> SyncResult fails { rpcbin.Fault } {
+        let roots = lab_skills.active_roots(paths.code) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }
+        let hero_head = lab_repo.head_sha("${paths.code}/hero_skills")
+        let blood_head = lab_repo.head_sha("${paths.code}/blood_skills")
+        let stamp = lab_skills.combine_stamp(hero_head, if blood_head.is_empty() { .None } else { .Some(blood_head) })
+        let rep = lab_skills.sync_to_home(roots, home, stamp, lab_skills.SyncOptions { dry_run }) catch {
+            lab_skills.SkillsError { text } => fail sk_fault(text)
+        }
+        SyncResult {
+            total_skills: rep.total_skills,
+            written_claude: rep.written_claude,
+            written_agy: rep.written_agy,
+            removed_stale: rep.removed_stale,
+            stamp: rep.stamp,
+            dry_run: rep.dry_run,
+        }
+    }
+}

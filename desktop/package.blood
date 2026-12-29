@@ -1,0 +1,21 @@
+/// `blood_lab_app`: native PoraUI desktop workstation console for `blood_lab --ui`.
+Package {
+    name: "lab_app"
+    entry: "lab_app.main"
+    ffi: .Some { value: Ffi { symbols: [] } }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "poraui.core" }
+        Dep { name: "poraui.theme" }
+        Dep { name: "poraui" }
+        Dep { name: "poraui.scene" }
+        Dep { name: "lab_core", source: .Path { path: "../packages/core" } }
+        Dep { name: "lab_secrets", source: .Path { path: "../packages/secrets" } }
+        Dep { name: "lab_skills", source: .Path { path: "../packages/skills" } }
+        Dep { name: "lab_repo", source: .Path { path: "../packages/repo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "lab_services", source: .Path { path: "../packages/services" } }
+        Dep { name: "lab_build", source: .Path { path: "../packages/build" } }
+    ]
+}

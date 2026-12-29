@@ -1,0 +1,168 @@
+/// CLI handlers for `blood_lab service`, `proc`, `keep`, and `tools`.
+namespace lab
+
+priv fn cmd_service(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: blood_lab service <list|status|start|stop|restart|kill|logs> [NAME]")
+        return 2
+    }
+    let p = lab_core.paths()
+    let sub = args[1]
+    let as_json = args.contains("--json")
+
+    if sub == "list" || sub == "ls" {
+        let items = lab_services.list_statuses(p) catch {
+            lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("blood_lab service: $text"); return 1 }
+        }
+        if as_json { command_line.say(std.json.encode(items)); return 0 }
+        let sum = lab_services.summarize(true, items)
+        command_line.say("${sum.total} service(s): ${sum.running} running, ${sum.stopped} stopped, ${sum.failed} failed")
+        for s in items {
+            let dot = if s.state == "running" { "●" } else if s.state == "failed" { "✗" } else { "○" }
+            command_line.say("  $dot ${lab_core.pad_right(s.name, 28)}  ${lab_core.pad_right(s.state, 10)}  restarts=${s.restarts}")
+        }
+        return 0
+    }
+
+    if sub == "status" {
+        if args.len() < 3 || args[2].starts_with("-") {
+            return cmd_service(["service", "list", if as_json { "--json" } else { "" }])
+        }
+        let s = lab_services.service_status(p, args[2]) catch {
+            lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("blood_lab service status: $text"); return 1 }
+        }
+        if as_json { command_line.say(std.json.encode(s)); return if s.state == "running" { 0 } else { 3 } }
+        command_line.say("${s.name}: ${s.state} (exit_code=${s.exit_code}, restarts=${s.restarts})")
+        if !s.error.is_empty() { command_line.say("error: ${s.error}") }
+        return if s.state == "running" { 0 } else { 3 }
+    }
+
+    if sub == "start" || sub == "stop" || sub == "restart" || sub == "kill" {
+        if args.len() < 3 { std.sys.Stdio.eprintln("blood_lab service $sub: missing service name"); return 2 }
+        let _ = lab_services.service_action(p, args[2], sub) catch {
+            lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("blood_lab service $sub: $text"); return 1 }
+        }
+        command_line.say("✓ $sub ${args[2]}")
+        return 0
+    }
+
+    if sub == "logs" {
+        if args.len() < 3 { std.sys.Stdio.eprintln("usage: blood_lab service logs <name> [-n LINES]"); return 2 }
+        let lines: u64 = 100
+        for i in 3..args.len() {
+            if args[i] == "-n" && i + 1 < args.len() { lines = std.num.parse_u64(args[i + 1]) catch { _ => 100 } }
+        }
+        let text = lab_services.service_logs(p, args[2], lines) catch {
+            lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("blood_lab service logs: $text"); return 1 }
+        }
+        std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { _ => () }
+        return 0
+    }
+
+    // Also accept `blood_lab service <NAME> --start|--stop|--restart|--status`
+    if args.len() >= 3 && args[2].starts_with("--") {
+        let act = args[2][2..args[2].len()].clone()
+        return cmd_service(["service", act, sub.clone()])
+    }
+
+    std.sys.Stdio.eprintln("unknown service subcommand: $sub")
+    2
+}
+
+priv fn cmd_proc(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let p = lab_core.paths()
+    let sub = if args.len() >= 2 { args[1].clone() } else { "status" }
+    let as_json = args.contains("--json")
+
+    if sub == "alive" || sub == "ping" {
+        let ok = lab_services.proc_alive(p)
+        command_line.say(if ok { "alive" } else { "stopped" })
+        return if ok { 0 } else { 3 }
+    }
+    if sub == "list" {
+        return cmd_service(["service", "list", if as_json { "--json" } else { "" }])
+    }
+    if sub == "status" {
+        let alive = lab_services.proc_alive(p)
+        let items = if alive { lab_services.list_statuses(p) catch { _ => [] } } else { [] }
+        let sum = lab_services.summarize(alive, items)
+        if as_json { command_line.say(std.json.encode(sum)); return if alive { 0 } else { 3 } }
+        command_line.say("hero_proc: ${if alive { "alive" } else { "stopped" }} (${sum.running}/${sum.total} services running, ${sum.failed} failed)")
+        return if alive { 0 } else { 3 }
+    }
+    std.sys.Stdio.eprintln("usage: blood_lab proc <alive|status|list> [--json]")
+    2
+}
+
+priv fn cmd_keep(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let p = lab_core.paths()
+    let kf = lab_services.keeps_file(p)
+    let sub = if args.len() >= 2 { args[1].clone() } else { "list" }
+    let as_json = args.contains("--json")
+
+    if sub == "list" {
+        let ks = lab_services.load_keeps(kf) catch {
+            lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("blood_lab keep: $text"); return 1 }
+        }
+        if as_json { command_line.say(std.json.encode(ks)); return 0 }
+        if ks.is_empty() { command_line.say("no pinned services ($kf)"); return 0 }
+        for k in ks { command_line.say("  ${lab_core.pad_right(k.service, 28)}  ${k.commit}  ${k.note}") }
+        return 0
+    }
+    if sub == "set" {
+        if args.len() < 4 { std.sys.Stdio.eprintln("usage: blood_lab keep set <service> <commit> [--note TEXT]"); return 2 }
+        let note = ""
+        for i in 4..args.len() {
+            if args[i] == "--note" && i + 1 < args.len() { note = args[i + 1].clone() }
+        }
+        let _ = lab_services.set_keep(kf, args[2], args[3], note) catch {
+            lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("blood_lab keep set: $text"); return 1 }
+        }
+        command_line.say("✓ pinned ${args[2]} -> ${args[3]}")
+        return 0
+    }
+    if sub == "clear" {
+        if args.len() < 3 { std.sys.Stdio.eprintln("usage: blood_lab keep clear <service>"); return 2 }
+        let removed = lab_services.clear_keep(kf, args[2]) catch {
+            lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("blood_lab keep clear: $text"); return 1 }
+        }
+        command_line.say(if removed { "✓ cleared pin for ${args[2]}" } else { "no pin for ${args[2]}" })
+        return 0
+    }
+    std.sys.Stdio.eprintln("usage: blood_lab keep <list|set|clear>")
+    2
+}
+
+priv fn cmd_tools(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2 || args[1] != "infocheck" {
+        std.sys.Stdio.eprintln("usage: blood_lab tools infocheck [NAME|.] [--json]")
+        return 2
+    }
+    let p = lab_core.paths()
+    let as_json = args.contains("--json")
+    let target = "."
+    for i in 2..args.len() {
+        if !args[i].starts_with("-") { target = args[i].clone(); break }
+    }
+    let dir = if target == "." || target.starts_with("/") {
+        target
+    } else {
+        let repos = lab_repo.scan_local_repos(p.code)
+        let hit = lab_repo.resolve_unique(repos, target) catch {
+            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("blood_lab tools infocheck: $text"); return 1 }
+        }
+        hit.path
+    }
+    let rep = lab_services.infocheck(dir)
+    if as_json {
+        command_line.say(std.json.encode(rep))
+        return if rep.ok { 0 } else { 1 }
+    }
+    if rep.ok {
+        command_line.say("✓ infocheck ok (${rep.kind}, ${rep.checks_passed} checks passed): ${rep.repo_dir}")
+        return 0
+    }
+    std.sys.Stdio.eprintln("✗ infocheck found ${rep.issues.len()} issue(s) in ${rep.repo_dir}:")
+    for iss in rep.issues { std.sys.Stdio.eprintln("  - $iss") }
+    1
+}

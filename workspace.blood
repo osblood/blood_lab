@@ -2,11 +2,25 @@ Workspace {
     toolchain: "0.0.26"
     members: [
         "packages/core",
+        "packages/secrets",
         "packages/skills",
         "packages/repo",
+        "packages/services",
         "packages/build",
         "cli",
+        "desktop",
         "lib/rpcbin",
         "lib/command_line",
+        "lib/ui_debug_api",
+        "lib/ui_debug",
+        "lib/poraui_core",
+        "lib/poraui_theme",
+        "lib/poraui",
+        "lib/poraui_scene",
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] },
+        Grant { via: ["http", "tls"], caps: [.Fs] },
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] },
     ]
 }

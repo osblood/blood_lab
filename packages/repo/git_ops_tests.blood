@@ -1,0 +1,13 @@
+namespace lab_repo
+
+test "protected branch policy blocks direct main push when development exists" {
+    assert is_protected_branch("main")
+    assert is_protected_branch("integration")
+    assert !is_protected_branch("development")
+
+    assert (try check_push_allowed("main", true, PushOptions {})).is_err()
+    assert (try check_push_allowed("integration", true, PushOptions {})).is_err()
+    check_push_allowed("main", true, PushOptions { hotfix: true })?
+    check_push_allowed("main", false, PushOptions {})?
+    check_push_allowed("development", true, PushOptions {})?
+}

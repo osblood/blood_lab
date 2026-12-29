@@ -1,0 +1,17 @@
+# blood_lab.repo — local repo discovery and git status.
+
+RepoItem = {
+  name: str
+  path: str
+  branch: str
+  dirty: bool
+}
+
+service RepoService {
+  version:     "0.1.0"
+  description: "Local git repository discovery and status under $PATH_CODE."
+
+  repo_list() -> [RepoItem]        # List local git checkouts under $PATH_CODE.
+  repo_status() -> [RepoItem]      # Inspect branch and dirty state of every local repo.
+  repo_path(name: str) -> str      # Resolve a unique repo name or substring to its path.
+}

@@ -1,0 +1,102 @@
+/// Service binary pin management (`$PATH_VAR/lab/keeps.toml`).
+/// Matches Rust `hero_lab` keeps contract so pinned services are never overwritten by updates.
+namespace lab_services
+
+@derive(std.Json, Eq)
+pub struct KeepEntry {
+    pub service: str,
+    pub commit: str,
+    pub note: str = "",
+}
+
+/// Canonical path to `keeps.toml`.
+pub fn keeps_file(paths: lab_core.Paths) -> str {
+    "${paths.var}/lab/keeps.toml"
+}
+
+priv fn toml_str(t: toml.Value, key: str) -> str {
+    if t is .Table { entries } {
+        for e in entries {
+            if e.key == key && e.value is .Str { v } { return v.clone() }
+        }
+    }
+    ""
+}
+
+/// Load all pinned keeps from `path`. Missing file returns an empty list.
+pub fn load_keeps(path: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { ServicesError } {
+    if !(std.sys.Fs.exists(path) catch { _ => false }) { return [] }
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot read $path: $kind" },
+        _ => fail ServicesError { text: "invalid UTF-8 in $path" },
+    }
+    if raw.trim().is_empty() { return [] }
+    let doc = toml.parse(raw) catch { toml.Error { line, msg, .. } => fail ServicesError { text: "invalid TOML in $path:$line: $msg" } }
+    let out: Vec<KeepEntry> = []
+    if doc is .Table { entries } {
+        for e in entries {
+            if e.value is .Table { .. } {
+                let commit = toml_str(e.value, "commit")
+                let note = toml_str(e.value, "note")
+                if !commit.is_empty() {
+                    out.push(KeepEntry { service: e.key.clone(), commit, note })
+                }
+            } else if e.value is .Str { v } {
+                out.push(KeepEntry { service: e.key.clone(), commit: v.clone() })
+            }
+        }
+    }
+    out.sort_by { a, b => if a.service < b.service { .Less } else if a.service > b.service { .Greater } else { .Equal } }
+    out
+}
+
+/// Render keeps list as clean TOML.
+pub fn render_keeps(entries: [KeepEntry]) -> str {
+    let lines: Vec<str> = ["# Managed by blood_lab keep — pinned service commits"]
+    for k in entries {
+        lines.push("")
+        lines.push("[${k.service}]")
+        lines.push("commit = ${std.json.encode(k.commit)}")
+        if !k.note.is_empty() { lines.push("note = ${std.json.encode(k.note)}") }
+    }
+    "${std.text.join(lines, "\n")}\n"
+}
+
+/// Persist keeps atomically to `path`.
+pub fn save_keeps(path: str, entries: [KeepEntry]) needs { std.sys.Fs } fails { ServicesError } {
+    let parent = std.path.parent(path) catch { _ => "" }
+    if !parent.is_empty() {
+        std.sys.Fs.make_dir_all(parent) catch {
+            std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot create $parent: $kind" }
+        }
+    }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(render_keeps(entries))) catch {
+        std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot write $path: $kind" }
+    }
+}
+
+/// Pin `service` to `commit` (replaces any existing pin for that service).
+pub fn set_keep(path: str, service: str, commit: str, note: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { ServicesError } {
+    if service.trim().is_empty() || commit.trim().is_empty() {
+        fail ServicesError { text: "keep set requires both <service> and <commit>" }
+    }
+    let cur = load_keeps(path)?
+    let next: Vec<KeepEntry> = []
+    for k in cur { if k.service != service { next.push(k.clone()) } }
+    next.push(KeepEntry { service: service.clone(), commit: commit.clone(), note: note.clone() })
+    next.sort_by { a, b => if a.service < b.service { .Less } else if a.service > b.service { .Greater } else { .Equal } }
+    save_keeps(path, next)?
+    next
+}
+
+/// Remove a pin for `service`. Returns true if an entry existed and was removed.
+pub fn clear_keep(path: str, service: str) -> bool needs { std.sys.Fs } fails { ServicesError } {
+    let cur = load_keeps(path)?
+    let next: Vec<KeepEntry> = []
+    let found = false
+    for k in cur {
+        if k.service == service { found = true } else { next.push(k.clone()) }
+    }
+    if found { save_keeps(path, next)? }
+    found
+}

@@ -1,0 +1,57 @@
+namespace lab_services
+
+test "keeps round trip set, load, and clear in MemFs" {
+    provide { std.sys.MemFs() } {
+        let path = "/home/u/hero/var/lab/keeps.toml"
+        assert load_keeps(path)?.is_empty()
+
+        let list1 = set_keep(path, "hero_router", "abc123456789", "stable release")?
+        assert list1.len() == 1
+        assert list1[0].service == "hero_router"
+        assert list1[0].commit == "abc123456789"
+
+        let list2 = set_keep(path, "blood_foundry", "def987654321", "")?
+        assert list2.len() == 2
+        assert list2[0].service == "blood_foundry"
+        assert list2[1].service == "hero_router"
+
+        let reloaded = load_keeps(path)?
+        assert reloaded.len() == 2
+        assert reloaded[1].note == "stable release"
+
+        assert clear_keep(path, "hero_router")?
+        assert !(clear_keep(path, "nonexistent")?)
+        let after = load_keeps(path)?
+        assert after.len() == 1
+        assert after[0].service == "blood_foundry"
+    }
+}
+
+test "summarize counts running, stopped, and failed services" {
+    let s = summarize(true, [
+        ServiceStatus { name: "hero_router", state: "running" },
+        ServiceStatus { name: "blood_lab", state: "stopped" },
+        ServiceStatus { name: "broken", state: "failed" },
+    ])
+    assert s.alive && s.total == 3 && s.running == 1 && s.stopped == 1 && s.failed == 1
+}
+
+test "infocheck validates healthy and broken Blood repo layouts" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("/repo/services/demo")?
+        std.sys.Fs.write_atomic("/repo/README.md", std.bytes.of_str("# Demo"))?
+        std.sys.Fs.write_atomic("/repo/hero_repo.toml", std.bytes.of_str("name = \"demo\"\ndescription = \"Demo service\"\n"))?
+        std.sys.Fs.write_atomic("/repo/workspace.blood", std.bytes.of_str("Workspace { toolchain: \"0.0.26\" members: [] }\n"))?
+        std.sys.Fs.write_atomic("/repo/services/demo/service.otoml", std.bytes.of_str("name = \"demo\"\n"))?
+
+        let ok = infocheck("/repo")
+        assert ok.ok
+        assert ok.kind == "blood"
+        assert ok.checks_passed >= 5
+
+        std.sys.Fs.make_dir_all("/bad")?
+        let bad = infocheck("/bad")
+        assert !bad.ok
+        assert bad.issues.len() >= 2
+    }
+}

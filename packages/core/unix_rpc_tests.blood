@@ -1,0 +1,31 @@
+namespace lab_core
+
+test "build_http_post sets Content-Length and Connection close" {
+    let req = std.text.from_utf8(build_http_post("/api/secrets/rpc", "{\"a\":1}"))?
+    assert req.starts_with("POST /api/secrets/rpc HTTP/1.1\r\n")
+    assert req.contains("Content-Length: 7\r\n")
+    assert req.contains("Connection: close\r\n")
+    assert req.ends_with("\r\n\r\n{\"a\":1}")
+}
+
+test "parse_http_response handles plain and chunked bodies" {
+    let plain = parse_http_response("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"result\":true}")?
+    assert plain.status == 200
+    assert plain.body == "{\"result\":true}"
+
+    let chunked = parse_http_response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\n{\"ok\":\r\n5\r\ntrue}\r\n0\r\n\r\n")?
+    assert chunked.status == 200
+    assert chunked.body == "{\"ok\":true}"
+}
+
+test "unwrap_jsonrpc_result extracts result or surfaces structured error" {
+    let ok = unwrap_jsonrpc_result("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"count\":106}}")?
+    assert ok == "{\"count\":106}"
+
+    let err = try unwrap_jsonrpc_result("{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32001,\"message\":\"secret not found\"}}")
+    assert err.is_err()
+    if err is .Err(e) {
+        assert e.code == -32001
+        assert e.text == "secret not found"
+    }
+}

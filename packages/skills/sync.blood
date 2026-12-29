@@ -1,0 +1,203 @@
+/// Multi-repo skills sync writer: installs validated skills from `hero_skills` + `blood_skills`
+/// into Claude (`~/.claude/skills/`), AGY (`~/.gemini/config/skills/`), and updates
+/// `~/.claude/CLAUDE.md` (preserving everything below `<!-- personal:begin -->`) and `.lab-stamp`.
+namespace lab_skills
+
+pub const PERSONAL_MARKER: str = "<!-- personal:begin -->"
+
+pub struct SyncOptions {
+    pub dry_run: bool = false,
+}
+
+@derive(std.Json)
+pub struct SyncReport {
+    pub total_skills: u64 = 0,
+    pub sources: Vec<str> = [],
+    pub claude_dir: str = "",
+    pub agy_dir: str = "",
+    pub written_claude: u64 = 0,
+    pub written_agy: u64 = 0,
+    pub removed_stale: u64 = 0,
+    pub stamp: str = "",
+    pub dry_run: bool = false,
+}
+
+/// Remove a file, symlink, or directory tree safely (never follows symlinks).
+pub fn remove_tree(path: str) needs { std.sys.Fs } fails { SkillsError } {
+    let st = std.sys.Fs.lstat(path) catch { _ => return () }
+    if st.kind == std.sys.FileKind.Dir {
+        let entries = std.sys.Fs.list(path) catch { _ => [] }
+        for e in entries {
+            remove_tree("$path/${e.name}")?
+        }
+    }
+    std.sys.Fs.remove(path) catch {
+        std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot remove $path: $kind" }
+    }
+}
+
+/// Ensure `path` is a real directory: if it is a legacy symlink (or file), unlink and create it.
+pub fn ensure_real_dir(path: str) needs { std.sys.Fs } fails { SkillsError } {
+    if (try std.sys.Fs.lstat(path)) is .Ok(st) {
+        if st.kind == std.sys.FileKind.Symlink || st.kind == std.sys.FileKind.File {
+            std.sys.Fs.remove(path) catch {
+                std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot unlink legacy entry $path: $kind" }
+            }
+        }
+    }
+    std.sys.Fs.make_dir_all(path) catch {
+        std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot create directory $path: $kind" }
+    }
+}
+
+priv fn copy_tree(src: str, dst: str) needs { std.sys.Fs } fails { SkillsError } {
+    ensure_real_dir(dst)?
+    let entries = std.sys.Fs.list(src) catch { _ => return () }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        let from = "$src/${e.name}"
+        let to = "$dst/${e.name}"
+        if e.kind == std.sys.FileKind.Dir {
+            copy_tree(from, to)?
+        } else if e.kind == std.sys.FileKind.File {
+            let bytes = std.sys.Fs.read(from) catch {
+                std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot read $from: $kind" }
+            }
+            std.sys.Fs.write_atomic(to, bytes) catch {
+                std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot write $to: $kind" }
+            }
+        }
+    }
+}
+
+priv fn copy_skill_assets(skill_dir: str, dest_dir: str) needs { std.sys.Fs } fails { SkillsError } {
+    let entries = std.sys.Fs.list(skill_dir) catch { _ => return () }
+    for e in entries {
+        if e.kind == std.sys.FileKind.Dir && is_subdir(e.name) {
+            copy_tree("$skill_dir/${e.name}", "$dest_dir/${e.name}")?
+        }
+    }
+}
+
+priv fn write_text_atomic(path: str, text: str) needs { std.sys.Fs } fails { SkillsError } {
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch {
+        std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot write $path: $kind" }
+    }
+}
+
+/// Merge generated managed header with any existing personal section below `<!-- personal:begin -->`.
+pub fn merge_personal_md(generated: str, existing: Option<str>) -> str {
+    let personal = "\n$PERSONAL_MARKER\n"
+    if existing is .Some(prev) {
+        if (try prev.find_from(PERSONAL_MARKER, 0)) is .Ok(pos) {
+            personal = "\n${prev[pos..prev.len()]}"
+        }
+    }
+    "${generated.trim()}$personal"
+}
+
+/// Build the combined `.lab-stamp` value matching Rust `hero_lab` (`<hero_head>` or `<hero_head>+blood_skills=<blood_head>`).
+pub fn combine_stamp(hero_head: str, blood_head: Option<str>) -> str {
+    match blood_head {
+        .Some(bh) => if bh.trim().is_empty() { hero_head.trim().clone() } else { "${hero_head.trim()}+blood_skills=${bh.trim()}" },
+        .None => hero_head.trim().clone(),
+    }
+}
+
+/// Sync all validated skills from `roots` into `home/.claude/skills` and `home/.gemini/config/skills`.
+pub fn sync_to_home(roots: [RootSpec], home: str, stamp: str, opts: SyncOptions) -> SyncReport needs { std.sys.Fs } fails { SkillsError } {
+    let res = load_from_roots(roots)
+    if !res.issues.is_empty() {
+        fail SkillsError { text: "refusing sync: ${res.issues.len()} validation issue(s); first: ${res.issues[0]}" }
+    }
+    let h = if home.ends_with("/") { home[0..home.len() - 1].clone() } else { home.clone() }
+    let claude_dir = "$h/.claude/skills"
+    let agy_dir = "$h/.gemini/config/skills"
+
+    let source_summary: Vec<str> = []
+    for r in roots {
+        let n: u64 = 0
+        for s in res.skills { if s.source == r.name { n += 1 } }
+        source_summary.push("${r.name}: $n")
+    }
+
+    let wanted_claude: Set<str> = Set.new()
+    let wanted_agy: Set<str> = Set.new()
+    for s in res.skills {
+        let _ = wanted_claude.insert(s.name.clone())
+        let _ = wanted_agy.insert(agy_name(s.name))
+    }
+
+    let report = SyncReport {
+        total_skills: res.skills.len(),
+        sources: source_summary,
+        claude_dir: claude_dir.clone(),
+        agy_dir: agy_dir.clone(),
+        stamp: stamp.clone(),
+        dry_run: opts.dry_run,
+    }
+
+    if opts.dry_run {
+        report.written_claude = res.skills.len()
+        report.written_agy = res.skills.len()
+        return report
+    }
+
+    ensure_real_dir(claude_dir)?
+    ensure_real_dir(agy_dir)?
+
+    // Remove stale managed skill directories (keeping dotfiles such as `.lab-stamp`).
+    let removed: u64 = 0
+    for e in std.sys.Fs.list(claude_dir) catch { _ => [] } {
+        if e.name.starts_with(".") { continue }
+        if !wanted_claude.contains(e.name) {
+            remove_tree("$claude_dir/${e.name}")?
+            removed += 1
+        }
+    }
+    for e in std.sys.Fs.list(agy_dir) catch { _ => [] } {
+        if e.name.starts_with(".") { continue }
+        if !wanted_agy.contains(e.name) {
+            remove_tree("$agy_dir/${e.name}")?
+            removed += 1
+        }
+    }
+    report.removed_stale = removed
+
+    // Write each skill (expanding !!include: directives + copying assets).
+    for s in res.skills {
+        let expanded = expand_includes(res.skills, s.name, [s.name.clone()])?
+        let c_skill_dir = "$claude_dir/${s.name}"
+        ensure_real_dir(c_skill_dir)?
+        write_text_atomic("$c_skill_dir/SKILL.md", render_skill_md(s.name, s.description, expanded, false))?
+        copy_skill_assets(s.dir, c_skill_dir)?
+        report.written_claude += 1
+
+        let a_skill_dir = "$agy_dir/${agy_name(s.name)}"
+        ensure_real_dir(a_skill_dir)?
+        write_text_atomic("$a_skill_dir/SKILL.md", render_skill_md(s.name, s.description, expanded, true))?
+        copy_skill_assets(s.dir, a_skill_dir)?
+        report.written_agy += 1
+    }
+
+    // Write combined commit stamp when non-empty.
+    if !stamp.trim().is_empty() {
+        write_text_atomic("$claude_dir/.lab-stamp", "${stamp.trim()}\n")?
+    }
+
+    // Update ~/.claude/CLAUDE.md from `mother` + `hero_mother` if present, preserving personal block.
+    let mother_parts: Vec<str> = []
+    for name in ["mother", "hero_mother"] {
+        if (try expand_includes(res.skills, name, [name.clone()])) is .Ok(txt) {
+            mother_parts.push(txt)
+        }
+    }
+    if !mother_parts.is_empty() {
+        let claude_md = "$h/.claude/CLAUDE.md"
+        let prev = (try std.sys.Fs.read_text(claude_md)).ok()
+        let merged = merge_personal_md(std.text.join(mother_parts, "\n\n"), prev)
+        write_text_atomic(claude_md, merged)?
+    }
+
+    report
+}

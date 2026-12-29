@@ -1,0 +1,156 @@
+/// CLI handler for `blood_lab skills ...` (multi-repo hero_skills + blood_skills).
+namespace lab
+
+priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: blood_lab skills <sync|list|check|validate|get|find|show|search-tag|search-tech|search-purpose>")
+        return 2
+    }
+    let p = lab_core.paths()
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    let roots = lab_skills.active_roots(p.code) catch {
+        lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("blood_lab skills: $text"); return 1 }
+    }
+    let sub = args[1]
+    let as_json = args.contains("--json")
+
+    if sub == "sync" {
+        let dry = args.contains("--dry-run")
+        let hero_head = lab_repo.head_sha("${p.code}/hero_skills")
+        let blood_head = lab_repo.head_sha("${p.code}/blood_skills")
+        let stamp = lab_skills.combine_stamp(hero_head, if blood_head.is_empty() { .None } else { .Some(blood_head) })
+        let rep = lab_skills.sync_to_home(roots, home, stamp, lab_skills.SyncOptions { dry_run: dry }) catch {
+            lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("blood_lab skills sync: $text"); return 1 }
+        }
+        if as_json {
+            command_line.say(std.json.encode(rep))
+            return 0
+        }
+        let prefix = if rep.dry_run { "[dry-run] " } else { "✓ " }
+        command_line.say("${prefix}synced ${rep.total_skills} skill(s) (${std.text.join(rep.sources, ", ")})")
+        command_line.say("  claude:  ${rep.claude_dir} (${rep.written_claude} written)")
+        command_line.say("  agy:     ${rep.agy_dir} (${rep.written_agy} written)")
+        if rep.removed_stale > 0 { command_line.say("  pruned:  ${rep.removed_stale} stale dir(s)") }
+        if !rep.stamp.is_empty() { command_line.say("  stamp:   ${rep.stamp}") }
+        return 0
+    }
+
+    let res = lab_skills.load_from_roots(roots)
+
+    if sub == "validate" {
+        if as_json {
+            command_line.say(std.json.encode(res.issues))
+        } else if res.issues.is_empty() {
+            command_line.say("✓ all ${res.skills.len()} skills valid")
+        } else {
+            for idx in 0..res.issues.len() {
+                command_line.say("${idx + 1}. ${res.issues[idx]}")
+            }
+        }
+        return if res.issues.is_empty() { 0 } else { 1 }
+    }
+
+    if sub == "check" {
+        if !res.issues.is_empty() {
+            for idx in 0..res.issues.len() {
+                std.sys.Stdio.eprintln("${idx + 1}. ${res.issues[idx]}")
+            }
+            return 1
+        }
+        let parts: Vec<str> = []
+        for r in roots {
+            let n: u64 = 0
+            for s in res.skills { if s.source == r.name { n += 1 } }
+            parts.push("${r.name}: $n")
+        }
+        command_line.say("Skills check summary:")
+        command_line.say("  total loaded:  ${res.skills.len()}")
+        command_line.say("  sources:       ${std.text.join(parts, ", ")}")
+        return 0
+    }
+
+    if sub == "list" {
+        if as_json {
+            let views: Vec<lab_skills.SkillSummary> = []
+            for s in res.skills { views.push(s.summary()) }
+            command_line.say(std.json.encode(views))
+            return 0
+        }
+        command_line.say("${res.skills.len()} skill(s) loaded:")
+        for s in res.skills {
+            command_line.say("  ${lab_core.pad_right(s.name, 30)}  ${s.description}")
+        }
+        return 0
+    }
+
+    if args.len() < 3 {
+        std.sys.Stdio.eprintln("blood_lab skills $sub: missing argument")
+        return 2
+    }
+    let arg = args[2]
+
+    if sub == "get" {
+        for s in res.skills {
+            if s.name == arg {
+                if as_json {
+                    command_line.say(std.json.encode(s.summary()))
+                    return 0
+                }
+                command_line.say("name:        ${s.name}")
+                command_line.say("source:      ${s.source}")
+                command_line.say("description: ${s.description}")
+                if !s.technology.is_empty() { command_line.say("technology:  ${std.text.join(s.technology, ", ")}") }
+                if !s.tags.is_empty() { command_line.say("tags:        ${std.text.join(s.tags, ", ")}") }
+                if !s.links.is_empty() { command_line.say("related:     ${std.text.join(s.links, ", ")}") }
+                return 0
+            }
+        }
+        std.sys.Stdio.eprintln("skill not found: $arg")
+        return 1
+    }
+
+    if sub == "show" {
+        let body = lab_skills.expand_includes(res.skills, arg, [arg.clone()]) catch {
+            lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln(text); return 1 }
+        }
+        std.sys.Stdio.write_out(std.bytes.of_str(body)) catch { _ => () }
+        return 0
+    }
+
+    let q = lab_repo.to_lower(arg)
+    let hits: Vec<lab_skills.SkillSummary> = []
+    for s in res.skills {
+        let matched = if sub == "find" {
+            lab_repo.to_lower(s.name).contains(q) || lab_repo.to_lower(s.description).contains(q)
+        } else if sub == "search-tag" {
+            let ok = false
+            for t in s.tags { if lab_repo.to_lower(t) == q { ok = true } }
+            ok
+        } else if sub == "search-tech" {
+            let ok = false
+            for t in s.technology { if lab_repo.to_lower(t) == q { ok = true } }
+            ok
+        } else if sub == "search-purpose" {
+            let ok = false
+            for pr in s.purposes { if lab_repo.to_lower(pr).contains(q) { ok = true } }
+            ok
+        } else {
+            std.sys.Stdio.eprintln("unknown skills subcommand: $sub")
+            return 2
+        }
+        if matched { hits.push(s.summary()) }
+    }
+    if hits.is_empty() {
+        std.sys.Stdio.eprintln("no skills match: $arg")
+        return 1
+    }
+    if as_json {
+        command_line.say(std.json.encode(hits))
+        return 0
+    }
+    command_line.say("${hits.len()} skill(s) found:")
+    for h in hits {
+        command_line.say("  ${lab_core.pad_right(h.name, 30)}  ${h.description}")
+    }
+    0
+}

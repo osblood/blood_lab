@@ -1,0 +1,8 @@
+/// Hero service supervision (`hero_proc`), pinned keeps (`keeps.toml`), and repo hygiene tools.
+Package {
+    name: "lab_services"
+    deps: [
+        Dep { name: "lab_core", source: .Path { path: "../core" } },
+        Dep { name: "toml", source: .Blood },
+    ]
+}

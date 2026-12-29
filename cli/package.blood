@@ -6,9 +6,12 @@ Package {
     deps: [
         Dep { name: "rpcbin" },
         Dep { name: "command_line" },
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
         Dep { name: "lab_core", source: .Path { path: "../packages/core" } },
+        Dep { name: "lab_secrets", source: .Path { path: "../packages/secrets" } },
         Dep { name: "lab_skills", source: .Path { path: "../packages/skills" } },
-        Dep { name: "lab_repo", source: .Path { path: "../packages/repo" } },
+        Dep { name: "lab_repo", source: .Path { path: "../packages/repo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
+        Dep { name: "lab_services", source: .Path { path: "../packages/services" } },
         Dep { name: "lab_build", source: .Path { path: "../packages/build" } },
     ]
 }
