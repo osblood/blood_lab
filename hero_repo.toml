@@ -1,0 +1,29 @@
+# hero_repo.toml — blood_lab
+
+name              = "blood_lab"
+display           = "Blood Lab"
+description       = "The Hero workstation CLI, RPC server, and native UI recreated in Blood."
+status            = "construction"
+forge_org         = "blood_code"
+forge_repo        = "blood_lab"
+forge_repo_branch = "development"
+
+services = []
+
+[[content]]
+name         = "blood_lab_docs"
+path         = "docs"
+display      = "blood_lab Docs"
+description  = "Collection marker over the blood_lab specification and manual books."
+status       = "ok"
+content_type = "hero_collection"
+dependencies = []
+
+[[content]]
+name         = "blood_lab_specs"
+path         = "docs/blood_lab_specs"
+display      = "Blood Lab Specification"
+description  = "Audit of Rust hero_lab and architecture specification for recreating lab in Blood 0.0.26."
+status       = "construction"
+content_type = "hero_doc"
+dependencies = []
