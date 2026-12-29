@@ -49,7 +49,7 @@ priv fn service_detail(s: Model, mut v: ui.View<Msg>) {
         if s.logs_service == name { mono_box(mut v, "logs_box", s.logs, 260.0, t) }
 
         poraui.separator(mut v, "sep", .Horizontal, t)
-        poraui.card_title(mut v, "Pin ${name} to a commit (keeps.toml)", t)
+        poraui.heading(mut v, "pin_title", "Pin ${name} to a commit (keeps.toml)", t, .H4)
         poraui.input(mut v, "keep_commit_in", "Commit or tag", s.keep_commit.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "keep_commit", text } })
         poraui.input(mut v, "keep_note_in", "Note (optional)", s.keep_note.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "keep_note", text } })
         let pin = Op.KeepSet { service: name.clone(), commit: s.keep_commit.clone(), note: s.keep_note.clone() }
@@ -58,7 +58,7 @@ priv fn service_detail(s: Model, mut v: ui.View<Msg>) {
     }
 
     poraui.separator(mut v, "sep2", .Horizontal, t)
-    poraui.card_title(mut v, "Pins (${s.keeps.len()})", t)
+    poraui.heading(mut v, "pins_title", "Pins (${s.keeps.len()})", t, .H4)
     if s.keeps.is_empty() { poraui.text(mut v, "no_keeps", "No service is pinned.", t, poraui.Text { muted: true, size: t.font_xs }) }
     for i in 0..s.keeps.len() {
         let k = s.keeps[i].clone()

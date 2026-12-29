@@ -65,7 +65,8 @@ pub fn bullet_list(mut v: ui.View<Msg>, key: str, items: [str], empty: str, t: p
 
 priv fn draw_header(s: Model, mut v: ui.View<Msg>) {
     let t = s.theme
-    v.row("header", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 12.0 }) { mut v =>
+    let left_pad: f32 = if std.os.target() is .MacOs { 68.0 } else { 0.0 }
+    v.row("header", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 12.0, pad: ui.Insets { left: left_pad } }) { mut v =>
         v.row("brand", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
             poraui.heading(mut v, "title", "blood_lab", t, .H3)
             poraui.chip(mut v, "ver", "Blood ${s.info.blood}", t, poraui.Chip { color: .Accent, size: .Sm })
