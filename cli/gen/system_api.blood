@@ -1,0 +1,47 @@
+/// oschema 3
+/// Written by `oschema` from the schema of `system`. Do not edit: it is written again.
+// 81d3914a35031f33 info
+// 4826232840f985b9 paths
+namespace lab.system
+
+/// Derived Hero workstation paths rooted at $HOME/hero.
+@derive(rpcbin.Wire, std.Json)
+pub struct LabPaths {
+    /// $HOME/hero
+    pub root: str = "",
+    /// $HOME/hero/code
+    pub code: str = "",
+    /// $HOME/hero/build
+    pub build: str = "",
+    /// $HOME/hero/var
+    pub var: str = "",
+    /// $HOME/hero/var/sockets
+    pub sockets: str = "",
+    /// $HOME/hero/bin
+    pub bin: str = "",
+    /// $HOME/hero/cfg
+    pub cfg: str = "",
+}
+
+/// Service metadata and liveness summary.
+@derive(rpcbin.Wire, std.Json)
+pub struct LabInfo {
+    /// "blood_lab"
+    pub name: str = "",
+    /// semantic version
+    pub version: str = "",
+    /// 40-hex commit when clean, else ""
+    pub commit: str = "",
+    /// Blood toolchain version ("0.0.26")
+    pub blood: str = "",
+}
+
+/// blood_lab system info and derived Hero workstation paths.
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "system")
+pub service SystemApi {
+    /// Return service name, version, commit, and Blood toolchain version.
+    fn info() -> LabInfo fails { rpcbin.Fault }
+    /// Return the derived $HOME/hero workstation paths.
+    fn paths() -> LabPaths fails { rpcbin.Fault }
+}

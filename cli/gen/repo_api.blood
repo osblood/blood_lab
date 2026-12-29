@@ -1,0 +1,27 @@
+/// oschema 3
+/// Written by `oschema` from the schema of `repo`. Do not edit: it is written again.
+// 5be5eaa8bf6fe226 repo_list
+// 6c934f96368590d4 repo_status
+// 875d5f6831c0ee00 repo_path
+namespace lab.repo
+
+/// blood_lab.repo — local repo discovery and git status.
+@derive(rpcbin.Wire, std.Json)
+pub struct RepoItem {
+    pub name: str = "",
+    pub path: str,
+    pub branch: str = "",
+    pub dirty: bool = false,
+}
+
+/// Local git repository discovery and status under $PATH_CODE.
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "repo")
+pub service RepoApi {
+    /// List local git checkouts under $PATH_CODE.
+    fn repo_list() -> std.Vec<RepoItem> fails { rpcbin.Fault }
+    /// Inspect branch and dirty state of every local repo.
+    fn repo_status() -> std.Vec<RepoItem> fails { rpcbin.Fault }
+    /// Resolve a unique repo name or substring to its path.
+    fn repo_path(name: str) -> str fails { rpcbin.Fault }
+}

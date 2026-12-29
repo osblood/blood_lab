@@ -1,0 +1,33 @@
+/// oschema 3
+/// Written by `oschema`: the domains of this service as one list. Do not edit.
+namespace lab
+
+/// The methods under the name the service runs under.
+pub fn rpc_methods(service: str) -> std.Vec<rpcbin.Method> {
+    let all: std.Vec<rpcbin.Method> = []
+    for m in lab.repo.RepoApi.Rpc.methods(service) { all.push(m.clone()) }
+    for m in lab.services.ServicesApi.Rpc.methods(service) { all.push(m.clone()) }
+    for m in lab.skills.SkillsApi.Rpc.methods(service) { all.push(m.clone()) }
+    for m in lab.system.SystemApi.Rpc.methods(service) { all.push(m.clone()) }
+    all
+}
+
+pub fn rpc_dispatch(index: u64, who: rpcbin.SessionInfo, params: std.Vec<u8>) -> std.Vec<u8>
+    needs { lab.repo.RepoApi, lab.services.ServicesApi, lab.skills.SkillsApi, lab.system.SystemApi } fails { rpcbin.Fault, rpcbin.Malformed }
+{
+    if index < 3 { return lab.repo.RepoApi.Rpc.dispatch(index, who, params)? }
+    if index < 11 { return lab.services.ServicesApi.Rpc.dispatch(index - 3, who, params)? }
+    if index < 14 { return lab.skills.SkillsApi.Rpc.dispatch(index - 11, who, params)? }
+    if index < 16 { return lab.system.SystemApi.Rpc.dispatch(index - 14, who, params)? }
+    rpcbin.no_method()?
+}
+
+pub fn rpc_follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow
+    needs { lab.repo.RepoApi, lab.services.ServicesApi, lab.skills.SkillsApi, lab.system.SystemApi } fails { rpcbin.Fault, rpcbin.Malformed }
+{
+    if index < 3 { return lab.repo.RepoApi.Rpc.follow(index, who, query)? }
+    if index < 11 { return lab.services.ServicesApi.Rpc.follow(index - 3, who, query)? }
+    if index < 14 { return lab.skills.SkillsApi.Rpc.follow(index - 11, who, query)? }
+    if index < 16 { return lab.system.SystemApi.Rpc.follow(index - 14, who, query)? }
+    rpcbin.no_stream()?
+}

@@ -1,0 +1,45 @@
+/// oschema 3
+/// Written by `oschema` from the schema of `skills`. Do not edit: it is written again.
+// b10ee4a8710d329b skills_list
+// 1317198ffdcb0f02 skills_validate
+// 3e524ab1646a8149 skills_sync
+namespace lab.skills
+
+/// blood_lab.skills — multi-repo skills discovery, validation, and sync.
+@derive(rpcbin.Wire, std.Json)
+pub struct SkillItem {
+    pub name: str = "",
+    pub source: str = "",
+    pub description: str = "",
+    pub tags: std.Vec<str> = [],
+    pub technology: std.Vec<str> = [],
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct ValidationResult {
+    pub total: u64 = 0,
+    pub ok: bool = false,
+    pub issues: std.Vec<str> = [],
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct SyncResult {
+    pub total_skills: u64 = 0,
+    pub written_claude: u64 = 0,
+    pub written_agy: u64 = 0,
+    pub removed_stale: u64 = 0,
+    pub stamp: str = "",
+    pub dry_run: bool = false,
+}
+
+/// Multi-repo Hero + Blood skills discovery, validation, and sync.
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "skills")
+pub service SkillsApi {
+    /// List all loaded skills across hero_skills and blood_skills.
+    fn skills_list() -> std.Vec<SkillItem> fails { rpcbin.Fault }
+    /// Validate all skills across active roots.
+    fn skills_validate() -> ValidationResult fails { rpcbin.Fault }
+    /// Sync skills to Claude and AGY (dry_run skips disk writes).
+    fn skills_sync(dry_run: bool) -> SyncResult fails { rpcbin.Fault }
+}

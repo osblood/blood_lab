@@ -1,0 +1,4 @@
+/// Written by make: empty when something was not committed.
+namespace lab
+
+pub const COMMIT: str = "05709fc27ebbd032b9bdfa45a32e41907470a1c8"

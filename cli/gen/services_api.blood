@@ -1,0 +1,57 @@
+/// oschema 3
+/// Written by `oschema` from the schema of `services`. Do not edit: it is written again.
+// b2695a5212fe7f4d service_list
+// a3559c8af25564e3 service_status
+// 3c550ffb49241c89 service_start
+// 6038bd8ef40be999 service_stop
+// 0c1fde68494eb47f service_restart
+// a6ad2025102225c9 keep_list
+// c102d7cb8d4b3178 keep_set
+// df07705e0d780672 keep_clear
+namespace lab.services
+
+/// blood_lab.services — Hero service status, lifecycle, keeps, and repo infocheck.
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceItem {
+    pub name: str = "",
+    pub state: str = "",
+    pub exit_code: i64 = 0,
+    pub restarts: u64 = 0,
+    pub error: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct KeepItem {
+    pub r#service: str = "",
+    pub commit: str = "",
+    pub note: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct KeepSetReq {
+    pub r#service: str = "",
+    pub commit: str = "",
+    pub note: str = "",
+}
+
+/// Supervise Hero services via hero_proc and manage pinned keeps.
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "services")
+pub service ServicesApi {
+    /// List all services registered in hero_proc with status.
+    fn service_list() -> std.Vec<ServiceItem> fails { rpcbin.Fault }
+    /// Query one service status from hero_proc.
+    fn service_status(name: str) -> ServiceItem fails { rpcbin.Fault }
+    /// Start a service in hero_proc.
+    fn service_start(name: str) -> bool fails { rpcbin.Fault }
+    /// Stop a service in hero_proc.
+    fn service_stop(name: str) -> bool fails { rpcbin.Fault }
+    /// Restart a service in hero_proc.
+    fn service_restart(name: str) -> bool fails { rpcbin.Fault }
+    /// List pinned service commits from keeps.toml.
+    fn keep_list() -> std.Vec<KeepItem> fails { rpcbin.Fault }
+    /// Pin a service to a specific commit.
+    fn keep_set(req: KeepSetReq) -> std.Vec<KeepItem> fails { rpcbin.Fault }
+    /// Clear a service pin.
+    fn keep_clear(r#service: str) -> bool fails { rpcbin.Fault }
+}

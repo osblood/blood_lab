@@ -1,0 +1,18 @@
+/// Written by `oschema meta`: what `services/<name>/` has, inside this program. Do not edit.
+///
+/// The package needs: ffi: Ffi { symbols: ["hero_carried_*"], common: Link { c_sources: ["gen/carried.c"], include_dirs: ["gen"] } }
+namespace lab
+
+/// The C side. `main` provides it: `provide { lab.Inside } { lab.carried() }`.
+pub shareable extern service Inside {
+    fn size(api: u32) -> u64 = "hero_carried_size"
+    fn copy(api: u32, mut out: [u8]) = "hero_carried_copy"
+}
+
+priv fn inside(api: u32) -> std.Vec<u8> needs { Inside } {
+    let out: std.Vec<u8> = std.Vec.filled(Inside.size(api), 0u8)
+    Inside.copy(api, mut out)
+    out
+}
+
+pub fn carried() -> rpcbin.Carried needs { Inside } { rpcbin.carried_of(inside(0), inside(1)) }
