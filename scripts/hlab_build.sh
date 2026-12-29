@@ -92,7 +92,7 @@ Options:
   --pull                Fast-forward existing app repos before building
   --force               Take the state of the Forge for blood_lab/blood_lib/blood_oschema/poraui. Local work
                         there is kept: changes in \`git stash\`, commits on a branch hlab_build_kept_<time>
-  --restart             Restart the services of the apps, so that they use the new programs
+  --restart             Restart the services that run, so that they use the new programs
   --no-clean            Leave old programs and old names in hero_proc
   --continue-on-error   Keep building remaining apps if one fails
   --dry-run             Print planned actions without modifying anything
@@ -408,7 +408,6 @@ install_known_apps() {
 
     local extra_flags=(--install)
     if [ "$PULL_APPS" -eq 1 ]; then extra_flags+=(--pull); else extra_flags+=(--no-pull); fi
-    [ "$RESTART" -eq 0 ] || extra_flags+=(--restart)
 
     local passed=()
     local failed=()
@@ -419,13 +418,16 @@ install_known_apps() {
     fi
     for app in "${apps[@]}"; do
         STEP="hlab build $app --install"
+        # Only what runs is restarted: nothing is started that was not wanted here.
+        local again=()
+        if [ "$RESTART" -eq 1 ] && "$PATH_BIN/hlab" service status "$app" >/dev/null 2>&1; then again=(--restart); fi
         if [ "$DRY_RUN" -eq 1 ]; then
-            say "[dry-run] $PATH_BIN/hlab build $app ${extra_flags[*]}"
+            say "[dry-run] $PATH_BIN/hlab build $app ${extra_flags[*]} ${again[*]:-}"
             passed+=("$app")
             continue
         fi
         say "Building & installing $app via hlab..."
-        if "$PATH_BIN/hlab" build "$app" "${extra_flags[@]}"; then
+        if "$PATH_BIN/hlab" build "$app" "${extra_flags[@]}" ${again[@]+"${again[@]}"}; then
             ok "$app installed"
             passed+=("$app")
         else

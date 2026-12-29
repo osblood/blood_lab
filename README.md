@@ -20,7 +20,7 @@ curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scri
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash -s -- --apps "hnav hoffice hbiz"
 ```
 
-It can be run again at any time. At the end it takes away what is left of old names: programs such as `blood_whiteboard`, and their entries in hero_proc. An old program only goes when the new one is there and hero_proc uses it; data stays. `--no-clean` leaves them, `--restart` lets the services use the new programs, `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge.
+It can be run again at any time. At the end it takes away what is left of old names: programs such as `blood_whiteboard`, and their entries in hero_proc. An old program only goes when the new one is there and hero_proc uses it; data stays. `--no-clean` leaves them, `--restart` lets the services that run use the new programs, `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge.
 
 ## Build & Install from a Local Checkout
 
