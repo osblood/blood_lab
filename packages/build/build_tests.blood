@@ -13,3 +13,33 @@ test "detect_kind distinguishes Blood, Rust, and unknown dirs" {
         assert lab_build.detect_kind("/c") == lab_build.RepoKind.Unknown
     }
 }
+
+test "resolve_blood_app resolves short names, aliases, and repo names" {
+    assert lab_build.known_blood_apps().len() == 11
+
+    let .Some(nav) = lab_build.resolve_blood_app("hnav") else { assert false; return }
+    assert nav.repo == "blood_navigator"
+
+    let .Some(office) = lab_build.resolve_blood_app("hoffice") else { assert false; return }
+    assert office.repo == "blood_office"
+
+    let .Some(biz) = lab_build.resolve_blood_app("hbiz") else { assert false; return }
+    assert biz.repo == "blood_business"
+
+    let .Some(chat) = lab_build.resolve_blood_app("hchat") else { assert false; return }
+    assert chat.repo == "blood_communicator"
+
+    let .Some(cal) = lab_build.resolve_blood_app("hcal") else { assert false; return }
+    assert cal.repo == "blood_communicator"
+
+    let .Some(board) = lab_build.resolve_blood_app("hboard") else { assert false; return }
+    assert board.repo == "blood_whiteboard"
+
+    let .Some(planner) = lab_build.resolve_blood_app("hplanner") else { assert false; return }
+    assert planner.repo == "blood_planner"
+
+    let .Some(lab) = lab_build.resolve_blood_app("hlab") else { assert false; return }
+    assert lab.repo == "blood_lab"
+
+    assert lab_build.resolve_blood_app("nonexistent_app").is_none()
+}

@@ -12,7 +12,7 @@ priv const OWN: str = "
   secrets status | list [PAT] | get K | set K [V] | delete K | exists K | unlock
   skills sync [--dry-run] | list | check | validate | get N | show N | find Q | search-* Q
   repo list | status | path N | pull [N] | commit [N] -m M | push [N] [-m M] | branch | clone | user | find | info | new | delete
-  build [NAME|.] [--check] [--release] [--install] [--restart] [--no-test]
+  build [NAME...|all] [--list] [--check] [--release] [--no-install] [--no-pull] [--restart] [--no-test]
   service list | status [N] | start N | stop N | restart N | kill N | logs N [-n L]
   proc alive | status | list
   keep list | set SVC COMMIT [--note TEXT] | clear SVC
