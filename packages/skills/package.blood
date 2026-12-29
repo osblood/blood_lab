@@ -1,0 +1,8 @@
+/// Multi-repo Hero + Blood skills loader, validator, expander, and installer.
+Package {
+    name: "lab_skills"
+    deps: [
+        Dep { name: "lab_core", source: .Path { path: "../core" } },
+        Dep { name: "toml", source: .Blood },
+    ]
+}

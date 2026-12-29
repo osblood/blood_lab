@@ -1,0 +1,14 @@
+/// The one binary of blood_lab: CLI + --server RPC daemon.
+Package {
+    name: "lab"
+    entry: "lab.main"
+    ffi: Ffi { symbols: ["hero_carried_*"], common: Link { c_sources: ["gen/carried.c"], include_dirs: ["gen"] } }
+    deps: [
+        Dep { name: "rpcbin" },
+        Dep { name: "command_line" },
+        Dep { name: "lab_core", source: .Path { path: "../packages/core" } },
+        Dep { name: "lab_skills", source: .Path { path: "../packages/skills" } },
+        Dep { name: "lab_repo", source: .Path { path: "../packages/repo" } },
+        Dep { name: "lab_build", source: .Path { path: "../packages/build" } },
+    ]
+}

@@ -1,0 +1,28 @@
+# blood_lab.system — health, version, and derived Hero paths.
+
+# Derived Hero workstation paths rooted at $HOME/hero.
+LabPaths = {
+  root: str     # $HOME/hero
+  code: str     # $HOME/hero/code
+  build: str    # $HOME/hero/build
+  var: str      # $HOME/hero/var
+  sockets: str  # $HOME/hero/var/sockets
+  bin: str      # $HOME/hero/bin
+  cfg: str      # $HOME/hero/cfg
+}
+
+# Service metadata and liveness summary.
+LabInfo = {
+  name: str       # "blood_lab"
+  version: str    # semantic version
+  commit: str     # 40-hex commit when clean, else ""
+  blood: str      # Blood toolchain version ("0.0.26")
+}
+
+service SystemService {
+  version:     "0.1.0"
+  description: "blood_lab system info and derived Hero workstation paths."
+
+  info() -> LabInfo    # Return service name, version, commit, and Blood toolchain version.
+  paths() -> LabPaths  # Return the derived $HOME/hero workstation paths.
+}

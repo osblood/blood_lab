@@ -38,15 +38,14 @@ This chapter defines the behaviour, contracts, and edge cases of each major subs
   - `~/.agents/skills` → `~/.claude/skills`, `~/.agents/AGENTS.md` → `~/.claude/CLAUDE.md` (preserving everything below `<!-- personal:begin -->`), and `~/.kimi-code/agents/default/`.
 - **Passive autosync:** Combined commit stamp (`<hero_head>+blood_skills=<blood_head>`) in `~/.claude/skills/.lab-stamp`, rate-limited fast-forward-only fetch (15 min TTL), skipped when any skills repo is dirty or mid-merge.
 
-## Build and Farm (`build`, `farm`)
+## Build (`build`, `farm`)
 
-Instead of embedding 19k LOC of Cargo/cross-compile orchestration, `blood_lab build` splits cleanly by language:
+`blood_lab build` stays **Blood-native** for now—Blood compiles fast enough locally without needing a heavy build orchestrator or embedded Cargo machinery:
 
 | Repo Type | Detection | Execution Path |
 |---|---|---|
 | **Blood repo** | `workspace.blood` or `package.blood` | Native Blood flow: verify Blood toolchain (`0.0.26`), sync `blood_lib` into `lib/`, run `oschema gen` if `services/*/oschemas/` exists, run `blood pkg lock`, `blood check`, `blood lint`, `blood test`, `blood build`, install binary to `$PATH_ROOT/bin`, optional `--restart`. |
-| **Rust repo (clean checkout + farm on)** | `Cargo.toml` | Delegate to `hero_build_orchestration` over `rpc_bin.sock`, print live build link, wait, download & atomically install artifacts. |
-| **Rust repo (dirty or `--no-farm`)** | `Cargo.toml` | Invoke `cargo` directly with `CARGO_TARGET_DIR=$PATH_BUILD/target/<platform>` and `mbx` wrapper (no embedded `hero_cargo_lib`). |
+| **Rust repo** | `Cargo.toml` | Handled by the build farm (`blood_lab farm`) or legacy Rust `lab`; `blood_lab build` does not embed Cargo or `mbx` internals. |
 
 `blood_lab farm` speaks directly to `hero_build_orchestration` over `rpc_bin.sock` for `status`, `whoami`, `builders`, `builds`, `logs`, `lock sync`, `promote`, and `release` (dependency-ordered channel promotion).
 

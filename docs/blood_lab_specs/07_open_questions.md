@@ -6,12 +6,9 @@ Before writing the first line of Blood code in `blood_lab`, please confirm the f
 
 **Decision:** `blood_lib`, `blood_oschema`, and `blood_skills` are now upgraded to **Blood `0.0.26`**, so `blood_lab` builds cleanly on `0.0.26` from day one. PoraUI (`poraui.*`) compatibility with `0.0.26` will be verified when implementing the `--ui` package.
 
-## 2. Scope of `blood_lab build` for Rust Repositories
+## 2. Scope of `blood_lab build` (Decided)
 
-**Context:** Nearly 19,000 LOC of Rust `hero_lab` is Cargo/mbx/cross-platform build orchestration.
-
-- **Option A (Recommended):** `blood_lab build` handles **Blood repos natively** (`blood check/test/build`, `blood_lib` sync, `oschema gen`) and handles **Rust repos thinly** (delegate clean checkouts to `hero_build_orchestration` over `rpc_bin.sock`, or invoke `cargo` + `mbx` locally for dirty checkouts—no embedded Cargo metadata/dependency graph solver).
-- **Option B:** Make `blood_lab build` Blood-only and leave Rust builds to the farm or legacy `lab`.
+**Decision:** Keep `blood_lab build` **Blood-native** for now (`blood check/test/build`, `blood_lib` sync, `oschema gen`, local install/`--restart`), since native Blood builds are fast enough. Rust repos stay on the build farm (`blood_lab farm`) or legacy `lab`.
 
 ## 3. Git Implementation Strategy (`pkg/git` vs. `git` Subprocess)
 

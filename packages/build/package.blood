@@ -1,0 +1,8 @@
+/// Native Blood build runner (check, test, build, install, restart).
+Package {
+    name: "lab_build"
+    deps: [
+        Dep { name: "lab_core", source: .Path { path: "../core" } },
+        Dep { name: "lab_repo", source: .Path { path: "../repo" } },
+    ]
+}

@@ -1,0 +1,115 @@
+/// Local repo discovery under `$PATH_CODE`, `cd` ranking, and git helpers.
+namespace lab_repo
+
+pub struct RepoError { pub text: str }
+
+@derive(std.Json)
+pub struct LocalRepo {
+    pub name: str,
+    pub path: str,
+    pub branch: str = "",
+    pub dirty: bool = false,
+}
+
+/// List every direct git checkout under `code_root`, sorted by name.
+pub fn scan_local_repos(code_root: str) -> Vec<LocalRepo> needs { std.sys.Fs } {
+    let out: Vec<LocalRepo> = []
+    let entries = std.sys.Fs.list(code_root) catch { _ => return out }
+    for e in entries {
+        if e.kind != std.sys.FileKind.Dir || e.name.starts_with(".") { continue }
+        let full = "$code_root/${e.name}"
+        let has_git = std.sys.Fs.exists("$full/.git") catch { _ => false }
+        if has_git {
+            out.push(LocalRepo { name: e.name.clone(), path: full })
+        }
+    }
+    out.sort_by { a, b => cmp_str(a.name, b.name) }
+    out
+}
+
+priv fn cmp_str(a: str, b: str) -> Ordering {
+    if a < b { .Less } else if a > b { .Greater } else { .Equal }
+}
+
+/// Rank a fuzzy query against local repo names for `blood_lab cd`:
+/// exact basename > prefix match > substring match; shortest name breaks ties.
+pub fn best_cd_match(repos: [LocalRepo], query: str) -> Option<LocalRepo> {
+    let q = to_lower(query)
+    let best: Option<LocalRepo> = .None
+    let best_rank: u64 = 999
+    let best_len: u64 = 999999
+    for r in repos {
+        let name_l = to_lower(r.name)
+        let rank: u64 = if name_l == q { 0 }
+            else if name_l.starts_with(q) { 1 }
+            else if name_l.contains(q) { 2 }
+            else { 999 }
+        if rank == 999 { continue }
+        if rank < best_rank || (rank == best_rank && r.name.len() < best_len) {
+            best_rank = rank
+            best_len = r.name.len()
+            best = .Some(LocalRepo { name: r.name.clone(), path: r.path.clone(), branch: r.branch.clone(), dirty: r.dirty })
+        }
+    }
+    best
+}
+
+/// Strict match for `repo path` / `build` / `repo pull|push`: exact basename or
+/// one unique substring match; refuses ambiguous matches with all candidates.
+pub fn resolve_unique(repos: [LocalRepo], query: str) -> LocalRepo fails { RepoError } {
+    if query == "." { fail RepoError { text: "caller must resolve '.' from cwd" } }
+    let q = to_lower(query)
+    let exact: Vec<LocalRepo> = []
+    let partial: Vec<LocalRepo> = []
+    for r in repos {
+        let nl = to_lower(r.name)
+        if nl == q { exact.push(LocalRepo { name: r.name.clone(), path: r.path.clone(), branch: r.branch.clone(), dirty: r.dirty }) }
+        else if nl.contains(q) { partial.push(LocalRepo { name: r.name.clone(), path: r.path.clone(), branch: r.branch.clone(), dirty: r.dirty }) }
+    }
+    if exact.len() == 1 { return exact[0].duplicate() }
+    if partial.len() == 1 { return partial[0].duplicate() }
+    if partial.len() > 1 {
+        let names: Vec<str> = []
+        for r in partial { names.push(r.name.clone()) }
+        fail RepoError { text: "ambiguous repo '$query': matches ${std.text.join(names, ", ")}" }
+    }
+    fail RepoError { text: "repo not found: $query" }
+}
+
+/// Duplicate a `LocalRepo`.
+pub fn LocalRepo.duplicate(r: LocalRepo) -> LocalRepo {
+    LocalRepo { name: r.name.clone(), path: r.path.clone(), branch: r.branch.clone(), dirty: r.dirty }
+}
+
+/// Run a git command in `dir` and return trimmed stdout.
+pub fn run_git(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { RepoError } {
+    let full_args: Vec<str> = ["-C", dir.clone()]
+    for a in args { full_args.push(a.clone()) }
+    let out = std.sys.Process.run_status(std.sys.Command {
+        args: full_args,
+        timeout_ns: 120_000_000_000,
+        ..std.sys.command("git")
+    }) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run git: $kind" } }
+    if !(out.status is .Code(0)) {
+        let err = "${out.stderr}${out.stdout}".trim().clone()
+        fail RepoError { text: "git failed in $dir: $err" }
+    }
+    out.stdout.trim().clone()
+}
+
+/// Populate `branch` and `dirty` on a `LocalRepo`.
+pub fn inspect_repo(r: LocalRepo) -> LocalRepo needs { std.sys.Process } {
+    let branch = run_git(r.path, ["rev-parse", "--abbrev-ref", "HEAD"]) catch { _ => "" }
+    let st = run_git(r.path, ["status", "--porcelain"]) catch { _ => "" }
+    LocalRepo { name: r.name.clone(), path: r.path.clone(), branch, dirty: !st.is_empty() }
+}
+
+/// ASCII lowercase helper.
+pub fn to_lower(s: str) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for c in std.bytes.of_str(s) {
+        let lo = if c >= 65 && c <= 90 { c + 32 } else { c }
+        b.push_byte(lo)
+    }
+    b.to_str() catch { _ => s.clone() }
+}

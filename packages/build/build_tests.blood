@@ -1,0 +1,15 @@
+namespace lab_build.build_tests
+
+test "detect_kind distinguishes Blood, Rust, and unknown dirs" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/a") catch { _ => () }
+        std.sys.write_text("/a/workspace.blood", "Workspace { members: [] }\n") catch { _ => () }
+        std.sys.Fs.make_dir_all("/b") catch { _ => () }
+        std.sys.write_text("/b/Cargo.toml", "[workspace]\n") catch { _ => () }
+        std.sys.Fs.make_dir_all("/c") catch { _ => () }
+
+        assert lab_build.detect_kind("/a") == lab_build.RepoKind.Blood
+        assert lab_build.detect_kind("/b") == lab_build.RepoKind.Rust
+        assert lab_build.detect_kind("/c") == lab_build.RepoKind.Unknown
+    }
+}

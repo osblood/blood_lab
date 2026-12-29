@@ -1,0 +1,12 @@
+Workspace {
+    toolchain: "0.0.26"
+    members: [
+        "packages/core",
+        "packages/skills",
+        "packages/repo",
+        "packages/build",
+        "cli",
+        "lib/rpcbin",
+        "lib/command_line",
+    ]
+}

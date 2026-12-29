@@ -8,7 +8,16 @@ forge_org         = "blood_code"
 forge_repo        = "blood_lab"
 forge_repo_branch = "development"
 
-services = []
+[[services]]
+name        = "blood_lab"
+display     = "Blood Lab"
+description = "The Hero workstation CLI and RPC server in Blood."
+status      = "construction"
+purpose     = ["cli", "daemon"]
+
+[[services.binaries]]
+name        = "blood_lab"
+server_args = ["--server"]
 
 [[content]]
 name         = "blood_lab_docs"

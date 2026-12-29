@@ -1,0 +1,95 @@
+/// Native Blood repository build orchestrator.
+namespace lab_build
+
+@derive(Eq, Copy)
+pub enum RepoKind { Blood, Rust, Unknown }
+
+pub struct BuildError { pub text: str }
+
+pub struct BuildOptions {
+    pub release: bool = false,
+    pub install: bool = false,
+    pub restart: bool = false,
+    pub run_tests: bool = true,
+    pub check_only: bool = false,
+}
+
+/// Detect whether `dir` is a Blood repo, a Rust repo, or unknown.
+pub fn detect_kind(dir: str) -> RepoKind needs { std.sys.Fs } {
+    let has_ws = std.sys.Fs.exists("$dir/workspace.blood") catch { _ => false }
+    let has_pkg = std.sys.Fs.exists("$dir/package.blood") catch { _ => false }
+    if has_ws || has_pkg { return .Blood }
+    let has_cargo = std.sys.Fs.exists("$dir/Cargo.toml") catch { _ => false }
+    if has_cargo { return .Rust }
+    .Unknown
+}
+
+priv fn blood_bin() -> str needs { std.sys.Env, std.sys.Fs } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let local = "$home/.local/blood/blood"
+    if std.sys.Fs.exists(local) catch { _ => false } { local } else { "blood" }
+}
+
+priv fn run_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Process } fails { BuildError } {
+    let out = std.sys.Process.run_status(std.sys.Command {
+        cwd: dir.clone(),
+        args: args.clone(),
+        timeout_ns: 600_000_000_000,
+        ..std.sys.command(prog)
+    }) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot run $prog: $kind" } }
+    if !(out.status is .Code(0)) {
+        let detail = "${out.stderr}${out.stdout}".trim().clone()
+        fail BuildError { text: "$prog failed in $dir:\n$detail" }
+    }
+    out.stdout.clone()
+}
+
+/// Build a native Blood repo at `dir`.
+///
+/// If the repo carries the standard Blood `Makefile` (`lib.mk` / `Makefile`),
+/// delegates cleanly to `make` targets (`check`, `build`, `release`, `install`, `run`)
+/// so `blood_lib` sync, `oschema gen`, and embedded `META` all run identically.
+/// Otherwise invokes `blood` directly (`check`, `test`, `build`).
+pub fn build_repo(dir: str, opts: BuildOptions) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { BuildError } {
+    let log: Vec<str> = []
+    match detect_kind(dir) {
+        .Rust => fail BuildError { text: "$dir is a Rust repo (Cargo.toml): blood_lab build is Blood-native; use `lab build` or the build farm" },
+        .Unknown => fail BuildError { text: "$dir has no workspace.blood or package.blood" },
+        .Blood => (),
+    }
+    let has_make = std.sys.Fs.exists("$dir/Makefile") catch { _ => false }
+    if has_make {
+        let targets: Vec<str> = if opts.check_only {
+            ["check"]
+        } else if opts.restart {
+            ["run"]
+        } else if opts.install {
+            ["install"]
+        } else if opts.release {
+            ["release"]
+        } else {
+            ["build"]
+        }
+        let args: Vec<str> = ["--no-print-directory"]
+        for t in targets { args.push(t.clone()) }
+        log.push("→ make ${std.text.join(args, " ")} (in $dir)")
+        let out = run_step(dir, "make", args)?
+        if !out.trim().is_empty() { log.push(out.trim().clone()) }
+        return log
+    }
+    let b = blood_bin()
+    log.push("→ blood --all-errors check (in $dir)")
+    let _ = run_step(dir, b.clone(), ["--all-errors", "check"])?
+    if opts.run_tests {
+        log.push("→ blood test (in $dir)")
+        let out = run_step(dir, b.clone(), ["test"])?
+        if !out.trim().is_empty() { log.push(out.trim().clone()) }
+    }
+    if !opts.check_only {
+        log.push("→ blood build (in $dir)")
+        let bargs: Vec<str> = if opts.release { ["build"] } else { ["build", "--dev"] }
+        let out = run_step(dir, b, bargs)?
+        if !out.trim().is_empty() { log.push(out.trim().clone()) }
+    }
+    log
+}

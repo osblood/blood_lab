@@ -1,0 +1,25 @@
+/// Implementation of `blood_lab.system.SystemApi`.
+namespace lab.system
+
+pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi {
+    fn info() -> LabInfo fails { rpcbin.Fault } {
+        LabInfo {
+            name: lab.NAME,
+            version: lab.VERSION,
+            commit: lab.COMMIT,
+            blood: "0.0.26",
+        }
+    }
+
+    fn paths() -> LabPaths fails { rpcbin.Fault } {
+        LabPaths {
+            root: paths.root.clone(),
+            code: paths.code.clone(),
+            build: paths.build.clone(),
+            var: paths.var.clone(),
+            sockets: paths.sockets.clone(),
+            bin: paths.bin.clone(),
+            cfg: paths.cfg.clone(),
+        }
+    }
+}

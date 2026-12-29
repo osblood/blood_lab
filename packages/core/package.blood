@@ -1,0 +1,5 @@
+/// Derived Hero paths ($HOME/hero) and shell export rendering.
+Package {
+    name: "lab_core"
+    deps: []
+}

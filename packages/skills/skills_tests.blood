@@ -1,0 +1,55 @@
+namespace lab_skills.skills_tests
+
+priv fn write_skill(root: str, rel: str, name: str, body: str, toml_text: str) needs { std.sys.Fs } {
+    let d = "$root/$rel"
+    std.sys.Fs.make_dir_all(d) catch { _ => () }
+    std.sys.write_text("$d/$name.md", body) catch { _ => () }
+    std.sys.write_text("$d/$name.toml", toml_text) catch { _ => () }
+}
+
+test "multi-root load resolves cross-repo links and blood technology" {
+    provide { std.sys.MemFs } {
+        write_skill(
+            "/code/hero_skills/skills",
+            "life_cycle/oschema",
+            "oschema",
+            "# OSchema\n\nSpec.\n",
+            "description = \"OSchema.\"\ntags = [\"core\"]\npurposes = [\"Write schemas.\"]\n",
+        )
+        write_skill(
+            "/code/blood_skills/skills",
+            "blood_oschema",
+            "blood_oschema",
+            "# Blood OSchema\n\nSee /skill:oschema.\n",
+            "description = \"Blood oschema.\"\ntechnology = [\"blood\", \"rpc\"]\nlinks = [\"oschema\"]\ntags = [\"core\"]\npurposes = [\"Generate Blood.\"]\n",
+        )
+        let res = lab_skills.load_from_roots([
+            lab_skills.RootSpec { name: "hero_skills", path: "/code/hero_skills/skills" },
+            lab_skills.RootSpec { name: "blood_skills", path: "/code/blood_skills/skills" },
+        ])
+        assert res.issues.is_empty()
+        assert res.skills.len() == 2
+        assert res.skills[0].name == "blood_oschema"
+        assert res.skills[1].name == "oschema"
+    }
+}
+
+test "multi-root load catches cross-repo duplicate skill names" {
+    provide { std.sys.MemFs } {
+        let tm = "description = \"Dup.\"\ntags = [\"core\"]\npurposes = [\"One.\"]\n"
+        write_skill("/code/hero_skills/skills", "hero/dup", "dup", "# Dup\n", tm)
+        write_skill("/code/blood_skills/skills", "dup", "dup", "# Dup\n", tm)
+        let res = lab_skills.load_from_roots([
+            lab_skills.RootSpec { name: "hero_skills", path: "/code/hero_skills/skills" },
+            lab_skills.RootSpec { name: "blood_skills", path: "/code/blood_skills/skills" },
+        ])
+        assert !res.issues.is_empty()
+        assert res.issues[0].contains("duplicate skill name")
+    }
+}
+
+test "agy rendering rewrites skill refs to kebab-case" {
+    let md = lab_skills.render_skill_md("blood_hero_ui", "UI: Blood", "See /skill:blood_use and /skill:blood_ui_debug.\n", true)
+    assert md.contains("name: blood-hero-ui")
+    assert md.contains("See /skill:blood-use and /skill:blood-ui-debug.")
+}

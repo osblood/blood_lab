@@ -1,0 +1,313 @@
+/// `blood_lab`: Hero workstation CLI and RPC server in Blood 0.0.26.
+namespace lab
+
+pub const NAME: str = "blood_lab"
+pub const VERSION: str = "0.1.0"
+priv const ABOUT: str = "The Hero workstation tool in Blood"
+
+priv const OWN: str = "
+  path [--shell bash|zsh|sh|json]          derived $$HOME/hero shell exports
+  cd [QUERY]                               best local repo match under $$PATH_CODE
+  skills list [--json] | check | validate [--json] | get NAME | find Q | show NAME | search-tag T | search-tech T | search-purpose Q
+  repo list [--json] | status | path NAME | pull [NAME] | push [NAME] [-m MSG]
+  build [NAME|.] [--check] [--release] [--install] [--restart]
+"
+
+priv fn about(carried: rpcbin.Carried) -> command_line.About {
+    command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN, carried: carried.clone() }
+}
+
+priv layer App(paths: lab_core.Paths): rpcbin.Handler {
+    fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
+        provide { rpcbin.Caller.Is(who), lab.system.SystemApi.Live(paths) } {
+            rpc_dispatch(index, who, params)?
+        }
+    }
+    fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
+        rpcbin.no_stream()?
+    }
+}
+
+priv fn serve(about: command_line.About) -> u8
+    needs { std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.tasks.Tasks }
+{
+    let paths = lab_core.paths()
+    let server = rpcbin.Server {
+        path: rpcbin.socket_of(NAME),
+        router: rpcbin.router(),
+        service: NAME,
+        version: VERSION,
+        commit: about.commit_bytes(),
+        methods: rpc_methods(NAME),
+        carried: about.carried.clone(),
+    }
+    let watch = rpcbin.stop_signals() catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("$NAME: signals: $kind"); return 1 } }
+    defer { std.sys.Signals.close(move watch) ?? () }
+    let bus = rpcbin.Bus.new()
+    defer rpcbin.Bus.close(move bus)
+    provide { App(paths) } { rpcbin.serve_until_told(server, bus, watch) }
+}
+
+priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let shell = "bash"
+    let i: u64 = 1
+    while i < args.len() {
+        if args[i] == "--shell" && i + 1 < args.len() {
+            shell = args[i + 1].clone()
+            i += 2
+        } else {
+            i += 1
+        }
+    }
+    let text = lab_core.render_path_exports(lab_core.paths(), shell) catch {
+        lab_core.CoreError { text } => { std.sys.Stdio.eprintln("blood_lab path: $text"); return 2 }
+    }
+    std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { _ => () }
+    0
+}
+
+priv fn cmd_cd(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let p = lab_core.paths()
+    if args.len() < 2 {
+        command_line.say(p.code)
+        return 0
+    }
+    let repos = lab_repo.scan_local_repos(p.code)
+    match lab_repo.best_cd_match(repos, args[1]) {
+        .Some(hit) => { command_line.say(hit.path); 0 },
+        .None => { std.sys.Stdio.eprintln("blood_lab cd: no repo matches '${args[1]}'"); 1 },
+    }
+}
+
+priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: blood_lab skills <list|check|validate|get|find|show|search-tag|search-tech|search-purpose>")
+        return 2
+    }
+    let p = lab_core.paths()
+    let roots = lab_skills.active_roots(p.code) catch {
+        lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("blood_lab skills: $text"); return 1 }
+    }
+    let res = lab_skills.load_from_roots(roots)
+    let sub = args[1]
+    let as_json = args.contains("--json")
+
+    if sub == "validate" {
+        if as_json {
+            command_line.say(std.json.encode(res.issues))
+        } else if res.issues.is_empty() {
+            command_line.say("✓ all skills valid")
+        } else {
+            for idx in 0..res.issues.len() {
+                command_line.say("${idx + 1}. ${res.issues[idx]}")
+            }
+        }
+        return if res.issues.is_empty() { 0 } else { 1 }
+    }
+
+    if sub == "check" {
+        if !res.issues.is_empty() {
+            for idx in 0..res.issues.len() {
+                std.sys.Stdio.eprintln("${idx + 1}. ${res.issues[idx]}")
+            }
+            return 1
+        }
+        let parts: Vec<str> = []
+        for r in roots {
+            let n: u64 = 0
+            for s in res.skills { if s.source == r.name { n += 1 } }
+            parts.push("${r.name}: $n")
+        }
+        command_line.say("Skills check summary:")
+        command_line.say("  total loaded:  ${res.skills.len()}")
+        command_line.say("  sources:       ${std.text.join(parts, ", ")}")
+        return 0
+    }
+
+    if sub == "list" {
+        if as_json {
+            let views: Vec<lab_skills.SkillSummary> = []
+            for s in res.skills { views.push(s.summary()) }
+            command_line.say(std.json.encode(views))
+            return 0
+        }
+        command_line.say("${res.skills.len()} skill(s) loaded:")
+        for s in res.skills {
+            command_line.say("  ${lab_core.pad_right(s.name, 30)}  ${s.description}")
+        }
+        return 0
+    }
+
+    if args.len() < 3 {
+        std.sys.Stdio.eprintln("blood_lab skills $sub: missing argument")
+        return 2
+    }
+    let arg = args[2]
+
+    if sub == "get" {
+        for s in res.skills {
+            if s.name == arg {
+                command_line.say("name:        ${s.name}")
+                command_line.say("source:      ${s.source}")
+                command_line.say("description: ${s.description}")
+                if !s.technology.is_empty() { command_line.say("technology:  ${std.text.join(s.technology, ", ")}") }
+                if !s.tags.is_empty() { command_line.say("tags:        ${std.text.join(s.tags, ", ")}") }
+                if !s.links.is_empty() { command_line.say("related:     ${std.text.join(s.links, ", ")}") }
+                return 0
+            }
+        }
+        std.sys.Stdio.eprintln("skill not found: $arg")
+        return 1
+    }
+
+    if sub == "show" {
+        let body = lab_skills.expand_includes(res.skills, arg, [arg.clone()]) catch {
+            lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln(text); return 1 }
+        }
+        std.sys.Stdio.write_out(std.bytes.of_str(body)) catch { _ => () }
+        return 0
+    }
+
+    let q = lab_repo.to_lower(arg)
+    let hits: Vec<lab_skills.SkillSummary> = []
+    for s in res.skills {
+        let matched = if sub == "find" {
+            lab_repo.to_lower(s.name).contains(q) || lab_repo.to_lower(s.description).contains(q)
+        } else if sub == "search-tag" {
+            let ok = false
+            for t in s.tags { if lab_repo.to_lower(t) == q { ok = true } }
+            ok
+        } else if sub == "search-tech" {
+            let ok = false
+            for t in s.technology { if lab_repo.to_lower(t) == q { ok = true } }
+            ok
+        } else if sub == "search-purpose" {
+            let ok = false
+            for pr in s.purposes { if lab_repo.to_lower(pr).contains(q) { ok = true } }
+            ok
+        } else {
+            std.sys.Stdio.eprintln("unknown skills subcommand: $sub")
+            return 2
+        }
+        if matched { hits.push(s.summary()) }
+    }
+    if hits.is_empty() {
+        std.sys.Stdio.eprintln("no skills match: $arg")
+        return 1
+    }
+    command_line.say("${hits.len()} skill(s) found:")
+    for h in hits {
+        command_line.say("  ${lab_core.pad_right(h.name, 30)}  ${h.description}")
+    }
+    0
+}
+
+priv fn cmd_repo(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: blood_lab repo <list|status|path|pull|push>")
+        return 2
+    }
+    let p = lab_core.paths()
+    let repos = lab_repo.scan_local_repos(p.code)
+    let sub = args[1]
+    let as_json = args.contains("--json")
+
+    if sub == "list" {
+        if as_json {
+            command_line.say(std.json.encode(repos))
+            return 0
+        }
+        for r in repos { command_line.say("${lab_core.pad_right(r.name, 32)}  ${r.path}") }
+        return 0
+    }
+
+    if sub == "status" {
+        let inspected: Vec<lab_repo.LocalRepo> = []
+        for r in repos { inspected.push(lab_repo.inspect_repo(r)) }
+        if as_json {
+            command_line.say(std.json.encode(inspected))
+            return 0
+        }
+        for r in inspected {
+            let mark = if r.dirty { "*" } else { " " }
+            command_line.say("$mark ${lab_core.pad_right(r.name, 32)}  ${r.branch}")
+        }
+        return 0
+    }
+
+    if sub == "path" {
+        if args.len() < 3 { std.sys.Stdio.eprintln("blood_lab repo path: missing repo name"); return 2 }
+        let hit = lab_repo.resolve_unique(repos, args[2]) catch {
+            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("blood_lab repo path: $text"); return 1 }
+        }
+        command_line.say(hit.path)
+        return 0
+    }
+
+    if sub == "pull" {
+        let dir = if args.len() >= 3 && args[2] != "." {
+            let hit = lab_repo.resolve_unique(repos, args[2]) catch {
+                lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("blood_lab repo pull: $text"); return 1 }
+            }
+            hit.path
+        } else {
+            "."
+        }
+        let out = lab_repo.run_git(dir, ["pull", "--ff-only"]) catch {
+            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("blood_lab repo pull: $text"); return 1 }
+        }
+        command_line.say(out)
+        return 0
+    }
+
+    std.sys.Stdio.eprintln("unknown repo subcommand: $sub")
+    2
+}
+
+priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let p = lab_core.paths()
+    let target = "."
+    let opts = lab_build.BuildOptions {}
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i]
+        if a == "--check" { opts.check_only = true }
+        else if a == "--release" { opts.release = true }
+        else if a == "--install" { opts.install = true }
+        else if a == "--restart" { opts.restart = true }
+        else if a == "--no-test" { opts.run_tests = false }
+        else if !a.starts_with("-") { target = a.clone() }
+        i += 1
+    }
+    let dir = if target == "." || target.starts_with("/") {
+        target
+    } else {
+        let repos = lab_repo.scan_local_repos(p.code)
+        let hit = lab_repo.resolve_unique(repos, target) catch {
+            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("blood_lab build: $text"); return 1 }
+        }
+        hit.path
+    }
+    let lines = lab_build.build_repo(dir, opts) catch {
+        lab_build.BuildError { text } => { std.sys.Stdio.eprintln("blood_lab build: $text"); return 1 }
+    }
+    for l in lines { command_line.say(l) }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let about = about(provide { Inside } { carried() })
+        if command_line.standard(about, args) is .Some(code) { return code }
+        if args == ["--server"] { return provide { std.sys.Signals.Live } { serve(about) } }
+        if args.is_empty() { return 0 }
+        let cmd = args[0]
+        if cmd == "path" { return cmd_path(args) }
+        if cmd == "cd" { return cmd_cd(args) }
+        if cmd == "skills" { return cmd_skills(args) }
+        if cmd == "repo" { return cmd_repo(args) }
+        if cmd == "build" { return cmd_build(args) }
+        command_line.wrong_command(NAME)
+    }
+}

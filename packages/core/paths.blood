@@ -1,0 +1,70 @@
+/// Canonical Hero paths derived strictly from `$HOME/hero` (never configured via env vars).
+namespace lab_core
+
+@derive(std.Json, Eq)
+pub struct Paths {
+    pub root: str,
+    pub code: str,
+    pub build: str,
+    pub var: str,
+    pub sockets: str,
+    pub bin: str,
+    pub cfg: str,
+    pub host_bin: str,
+}
+
+/// Derive all Hero workstation paths from a user's home directory.
+pub fn paths_for_home(home: str) -> Paths {
+    let h = trim_end_matches(home, "/")
+    let root = "$h/hero"
+    Paths {
+        root: root.clone(),
+        code: "$root/code",
+        build: "$root/build",
+        var: "$root/var",
+        sockets: "$root/var/sockets",
+        bin: "$root/bin",
+        cfg: "$root/cfg",
+        host_bin: "$h/.local/bin",
+    }
+}
+
+/// Derive all Hero workstation paths for the current user.
+pub fn paths() -> Paths needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "/tmp"
+    paths_for_home(home)
+}
+
+/// Full path of a Hero binary in `$PATH_ROOT/bin`.
+pub fn hero_bin(name: str) -> str needs { std.sys.Env } {
+    "${paths().bin}/$name"
+}
+
+pub struct CoreError { pub text: str }
+
+/// Render `blood_lab path --shell <bash|zsh|sh|json>` output.
+pub fn render_path_exports(p: Paths, shell: str) -> str fails { CoreError } {
+    if shell == "json" {
+        return "${std.json.encode(p)}\n"
+    }
+    if shell == "bash" || shell == "zsh" || shell == "sh" {
+        return "export PATH_ROOT=\"${p.root}\"\nexport PATH_CODE=\"${p.code}\"\nexport PATH_BUILD=\"${p.build}\"\nexport PATH_VAR=\"${p.var}\"\nexport PATH_SOCKETS=\"${p.sockets}\"\nexport PATH=\"${p.bin}:${p.host_bin}:$$HOME/.local/blood:$$PATH\"\n"
+    }
+    fail CoreError { text: "unsupported shell '$shell' (expected bash, zsh, sh, or json)" }
+}
+
+/// Trim a trailing suffix if present.
+pub fn trim_end_matches(s: str, suffix: str) -> str {
+    let out = s.clone()
+    while suffix.len() > 0 && out.ends_with(suffix) {
+        out = out[0..out.len() - suffix.len()].clone()
+    }
+    out
+}
+
+/// Escape one value for JSON string formatting when building custom lines.
+pub fn pad_right(s: str, width: u64) -> str {
+    let out = s.clone()
+    while out.len() < width { out.push(" ") }
+    out
+}

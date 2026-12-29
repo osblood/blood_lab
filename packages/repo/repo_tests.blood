@@ -1,0 +1,25 @@
+namespace lab_repo.repo_tests
+
+test "best_cd_match prefers exact then prefix then shortest substring" {
+    let repos = [
+        lab_repo.LocalRepo { name: "hero_lab_agent", path: "/c/hero_lab_agent" },
+        lab_repo.LocalRepo { name: "blood_lab", path: "/c/blood_lab" },
+        lab_repo.LocalRepo { name: "hero_lab", path: "/c/hero_lab" },
+    ]
+    let .Some(hit1) = lab_repo.best_cd_match(repos, "blood_lab") else { assert false; return () }
+    assert hit1.name == "blood_lab"
+
+    let .Some(hit2) = lab_repo.best_cd_match(repos, "lab") else { assert false; return () }
+    assert hit2.name == "hero_lab"
+}
+
+test "resolve_unique refuses ambiguous matches" {
+    let repos = [
+        lab_repo.LocalRepo { name: "blood_lab", path: "/c/blood_lab" },
+        lab_repo.LocalRepo { name: "hero_lab", path: "/c/hero_lab" },
+    ]
+    let err = try { let _ = lab_repo.resolve_unique(repos, "lab")?; "" } catch { lab_repo.RepoError { text } => text }
+    assert err.contains("ambiguous")
+    let ok = lab_repo.resolve_unique(repos, "blood_lab") catch { _ => lab_repo.LocalRepo { name: "", path: "" } }
+    assert ok.name == "blood_lab"
+}

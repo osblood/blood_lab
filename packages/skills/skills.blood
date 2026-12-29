@@ -1,0 +1,340 @@
+/// Multi-repo skills engine (`hero_skills` + `blood_skills`):
+/// load -> validate -> expand !!include: -> render Claude + AGY SKILL.md + copy assets.
+namespace lab_skills
+
+pub struct SkillsError { pub text: str }
+
+@derive(std.Json)
+pub struct SkillSummary {
+    pub name: str,
+    pub source: str,
+    pub description: str,
+    pub tags: Vec<str>,
+    pub technology: Vec<str>,
+    pub links: Vec<str>,
+    pub purposes: Vec<str>,
+    pub dir: str,
+}
+
+pub struct Skill {
+    pub name: str,
+    pub source: str,
+    pub dir: str,
+    pub md_path: str,
+    pub toml_path: str,
+    pub raw_md: str,
+    pub description: str,
+    pub tags: Vec<str>,
+    pub technology: Vec<str>,
+    pub links: Vec<str>,
+    pub purposes: Vec<str>,
+}
+
+pub struct RootSpec {
+    pub name: str,
+    pub path: str,
+}
+
+pub struct LoadResult {
+    pub skills: Vec<Skill>,
+    pub issues: Vec<str>,
+}
+
+pub fn Skill.summary(s: Skill) -> SkillSummary {
+    SkillSummary {
+        name: s.name.clone(),
+        source: s.source.clone(),
+        description: s.description.clone(),
+        tags: s.tags.clone(),
+        technology: s.technology.clone(),
+        links: s.links.clone(),
+        purposes: s.purposes.clone(),
+        dir: s.dir.clone(),
+    }
+}
+
+priv fn is_subdir(name: str) -> bool {
+    name == "references" || name == "scripts" || name == "examples" || name == "resources"
+}
+
+priv fn is_allowed_tag(t: str) -> bool {
+    t == "core" || t == "storage" || t == "ai" || t == "network" || t == "ui" || t == "tool"
+        || t == "web" || t == "testing" || t == "build" || t == "agent" || t == "security"
+        || t == "docs" || t == "config" || t == "git" || t == "data" || t == "infra"
+        || t == "ops" || t == "hflow"
+}
+
+priv fn is_allowed_tech(t: str) -> bool {
+    t == "rust" || t == "blood" || t == "bash" || t == "python" || t == "js" || t == "toml"
+        || t == "yaml" || t == "json" || t == "openrpc" || t == "rpc" || t == "rest"
+        || t == "http" || t == "markdown" || t == "hero_proc" || t == "hero_router"
+        || t == "hero_db" || t == "hero_compute" || t == "mycelium" || t == "hero_os"
+        || t == "hflow" || t == "hero_reflex" || t == "dioxus"
+}
+
+/// Discover active skills roots under `code_root`: `hero_skills/skills` (required)
+/// plus `blood_skills/skills` when checked out.
+pub fn active_roots(code_root: str) -> Vec<RootSpec> needs { std.sys.Fs } fails { SkillsError } {
+    let primary = "$code_root/hero_skills/skills"
+    if !(std.sys.Fs.exists(primary) catch { _ => false }) {
+        fail SkillsError { text: "no skills checkout at $primary — clone lhumina_code/hero_skills first" }
+    }
+    let roots: Vec<RootSpec> = [RootSpec { name: "hero_skills", path: primary }]
+    let blood = "$code_root/blood_skills/skills"
+    if std.sys.Fs.exists(blood) catch { _ => false } {
+        roots.push(RootSpec { name: "blood_skills", path: blood })
+    }
+    roots
+}
+
+/// Validate canonical snake_case skill name.
+pub fn is_valid_name(name: str) -> bool {
+    if name.is_empty() || name.starts_with("_") || name.ends_with("_") || name.contains("__") { return false }
+    for b in std.bytes.of_str(name) {
+        let ok = (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn field_of(t: toml.Value, key: str) -> Option<toml.Value> {
+    if t is .Table { entries } {
+        for e in entries { if e.key == key { return .Some(e.value.clone()) } }
+    }
+    .None
+}
+
+priv fn text_in(t: toml.Value, key: str) -> str {
+    if field_of(t, key) is .Some(v) && v is .Str { v: text } { text.clone() } else { "" }
+}
+
+priv fn texts_in(t: toml.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if field_of(t, key) is .Some(v) && v is .Array { items } {
+        for item in items {
+            if item is .Str { v: text } { out.push(text.clone()) }
+        }
+    }
+    out
+}
+
+priv struct Pair {
+    source: str,
+    dir: str,
+    md: Option<str>,
+    tm: Option<str>,
+}
+
+priv fn walk_root(source: str, dir: str, mut pairs: Map<str, Pair>, mut issues: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { _ => return () }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        let full = "$dir/${e.name}"
+        if e.kind == std.sys.FileKind.Dir {
+            if is_subdir(e.name) { continue }
+            walk_root(source, full, mut pairs, mut issues)
+            continue
+        }
+        let is_md = e.name.ends_with(".md")
+        let is_tm = e.name.ends_with(".toml")
+        if !is_md && !is_tm { continue }
+        let stem = if is_md { e.name[0..e.name.len() - 3].clone() } else { e.name[0..e.name.len() - 5].clone() }
+        if !is_valid_name(stem) {
+            issues.push("invalid skill name in $full")
+            continue
+        }
+        let cur = pairs.lookup(stem) ?? Pair { source: source.clone(), dir: dir.clone(), md: .None, tm: .None }
+        if is_md {
+            if cur.md is .Some(prev) {
+                issues.push("duplicate skill name '$stem': $prev and $full")
+                continue
+            }
+            cur.md = .Some(full)
+        } else {
+            if cur.tm is .Some(prev) {
+                issues.push("duplicate skill name '$stem': $prev and $full")
+                continue
+            }
+            cur.tm = .Some(full)
+        }
+        let _ = pairs.insert(stem, cur)
+    }
+}
+
+priv fn basename(path: str) -> str {
+    let parts = path.split("/")
+    if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
+}
+
+priv fn parent_dir(path: str) -> str {
+    std.path.parent(path) catch { _ => "" }
+}
+
+/// Load and validate all skills across `roots`.
+pub fn load_from_roots(roots: [RootSpec]) -> LoadResult needs { std.sys.Fs } {
+    let pairs: Map<str, Pair> = Map.new()
+    let issues: Vec<str> = []
+    for r in roots {
+        walk_root(r.name, r.path, mut pairs, mut issues)
+    }
+    let skills: Vec<Skill> = []
+    let names: Set<str> = Set.new()
+    for (name, p) in pairs.entries() {
+        match (p.md, p.tm) {
+            (.Some(md), .Some(tm)) => {
+                let md_dir = parent_dir(md)
+                let tm_dir = parent_dir(tm)
+                if md_dir != tm_dir {
+                    issues.push("skill '$name' pair not in same directory: $md vs $tm")
+                    continue
+                }
+                if basename(md_dir) != name {
+                    issues.push("skill '$name' must live in directory '$name/' (found in $md_dir)")
+                    continue
+                }
+                // Check directory cleanliness
+                let dir_entries = std.sys.Fs.list(md_dir) catch { _ => [] }
+                for de in dir_entries {
+                    if de.name.starts_with(".") { continue }
+                    if de.kind == std.sys.FileKind.Dir {
+                        if !is_subdir(de.name) {
+                            issues.push("unexpected subdir '${de.name}' in skill '$name' ($md_dir)")
+                        }
+                    } else if de.name != "$name.md" && de.name != "$name.toml" {
+                        issues.push("unexpected file '${de.name}' in skill '$name' ($md_dir)")
+                    }
+                }
+                let raw_md = std.sys.Fs.read_text(md) catch { _ => { issues.push("cannot read $md"); continue } }
+                let raw_tm = std.sys.Fs.read_text(tm) catch { _ => { issues.push("cannot read $tm"); continue } }
+                let parsed = toml.parse(raw_tm) catch { toml.Error { line, msg, .. } => { issues.push("invalid TOML in $tm:$line: $msg"); continue } }
+                let desc = text_in(parsed, "description")
+                if desc.trim().is_empty() { issues.push("missing description in $tm"); continue }
+                let purposes = texts_in(parsed, "purposes")
+                if purposes.is_empty() { issues.push("missing purposes in $tm"); continue }
+                let tags = texts_in(parsed, "tags")
+                let tech = texts_in(parsed, "technology")
+                let links = texts_in(parsed, "links")
+                let bad_meta = false
+                for t in tags {
+                    if !is_allowed_tag(t) { issues.push("invalid tag '$t' in $tm"); bad_meta = true }
+                }
+                for t in tech {
+                    if !is_allowed_tech(t) { issues.push("invalid technology '$t' in $tm"); bad_meta = true }
+                }
+                if bad_meta { continue }
+                let _ = names.insert(name.clone())
+                skills.push(Skill {
+                    name: name.clone(),
+                    source: p.source.clone(),
+                    dir: md_dir,
+                    md_path: md.clone(),
+                    toml_path: tm.clone(),
+                    raw_md,
+                    description: desc,
+                    tags,
+                    technology: tech,
+                    links,
+                    purposes,
+                })
+            },
+            (.Some(md), .None) => issues.push("missing .toml sidecar for $md"),
+            (.None, .Some(tm)) => issues.push("missing .md sidecar for $tm"),
+            (.None, .None) => (),
+        }
+    }
+    skills.sort_by { a, b => if a.name < b.name { .Less } else if a.name > b.name { .Greater } else { .Equal } }
+
+    // Reference validation across the unified registry
+    for s in skills {
+        for link in s.links {
+            if !names.contains(link) {
+                issues.push("unknown link '$link' in ${s.toml_path}")
+            }
+        }
+        for target in find_skill_refs(s.raw_md) {
+            if !names.contains(target) {
+                issues.push("unknown /skill:$target reference in ${s.md_path}")
+            }
+        }
+    }
+    issues.sort()
+    LoadResult { skills, issues }
+}
+
+/// Extract every `/skill:<name>` target from markdown text.
+pub fn find_skill_refs(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let pos: u64 = 0
+    while pos < text.len() {
+        let hit = text.find_from("/skill:", pos) catch { _ => break }
+        let start = hit + 7
+        let end = start
+        while end < text.len() {
+            let b = text.byte(end)
+            if (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 { end += 1 } else { break }
+        }
+        if end > start { out.push(text[start..end].clone()) }
+        pos = if end > start { end } else { start }
+    }
+    out
+}
+
+/// Convert `snake_case` to `kebab-case` for AGY (`~/.gemini/config/skills/`).
+pub fn agy_name(name: str) -> str { name.replace("_", "-") }
+
+/// Rewrite `/skill:foo_bar` references to `/skill:foo-bar` for AGY output.
+pub fn rewrite_agy_refs(text: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let pos: u64 = 0
+    while pos < text.len() {
+        let hit = text.find_from("/skill:", pos) catch { _ => { out.push_str(text[pos..text.len()]); break } }
+        out.push_str(text[pos..hit + 7])
+        let start = hit + 7
+        let end = start
+        while end < text.len() {
+            let b = text.byte(end)
+            if (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 { end += 1 } else { break }
+        }
+        if end > start {
+            out.push_str(agy_name(text[start..end].clone()))
+        }
+        pos = end
+    }
+    out.to_str() catch { _ => text.clone() }
+}
+
+/// Render a `SKILL.md` file with safe JSON-quoted YAML frontmatter.
+pub fn render_skill_md(name: str, description: str, body: str, agy: bool) -> str {
+    let final_name = if agy { agy_name(name) } else { name.clone() }
+    let final_body = if agy { rewrite_agy_refs(body) } else { body.clone() }
+    let quoted_desc = std.json.encode(description)
+    "---\nname: $final_name\ndescription: $quoted_desc\n---\n\n$final_body"
+}
+
+/// Expand `!!include:<name>` directives outside fenced code blocks with cycle checks.
+pub fn expand_includes(skills: [Skill], name: str, stack: Vec<str>) -> str fails { SkillsError } {
+    let found: Option<str> = .None
+    for s in skills { if s.name == name { found = .Some(s.raw_md.clone()); break } }
+    let .Some(raw) = found else { fail SkillsError { text: "include target missing: $name" } }
+    let out: Vec<str> = []
+    let in_fence = false
+    for line in raw.lines() {
+        let trimmed = line.trim()
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence
+            out.push(line.clone())
+            continue
+        }
+        if !in_fence && trimmed.starts_with("!!include:") {
+            let target = trimmed[10..trimmed.len()].trim()
+            if target.is_empty() { fail SkillsError { text: "empty !!include: in $name" } }
+            if stack.contains(target) { fail SkillsError { text: "include cycle involving $target" } }
+            let next_stack = stack.clone()
+            next_stack.push(target.clone())
+            out.push(expand_includes(skills, target, next_stack)?)
+        } else {
+            out.push(line.clone())
+        }
+    }
+    std.text.join(out, "\n")
+}

@@ -1,0 +1,7 @@
+/// Local repository discovery, fuzzy cd matching, and git sync helpers.
+Package {
+    name: "lab_repo"
+    deps: [
+        Dep { name: "lab_core", source: .Path { path: "../core" } },
+    ]
+}

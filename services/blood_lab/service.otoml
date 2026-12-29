@@ -1,0 +1,17 @@
+O:
+format      = "hero.service/1"
+name        = "blood_lab"
+title       = "Blood Lab"
+line        = "The Hero workstation tool in Blood"
+description = "Workstation CLI and RPC server in Blood: derived paths, multi-repo skills sync, Git/Forgejo repos, and native Blood builds."
+status      = "construction"
+tags        = ["core", "tool"]
+
+[[programs]]
+name = "blood_lab"
+kind = "daemon"
+dir  = "cli"
+line = "The CLI and RPC server (--server)."
+
+[run]
+args = ["--server"]
