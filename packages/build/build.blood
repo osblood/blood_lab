@@ -17,182 +17,6 @@ pub struct BuildOptions {
     pub pull: bool = true,
 }
 
-/// Maps a built artifact inside a repo (`src`, relative to repo root) to its canonical
-/// installed binary name in `$PATH_BIN` (`~/hero/bin/<bin_name>`).
-@derive(Eq, Show)
-pub struct BinaryInstall {
-    pub src: str,
-    pub bin_name: str,
-}
-
-/// A known Blood application repository under `blood_code/*` on Forge.
-@derive(Eq, Show)
-pub struct BloodApp {
-    pub app: str,
-    pub repo: str,
-    pub org: str,
-    pub branch: str,
-    pub aliases: Vec<str>,
-    pub extra_make_targets: Vec<str>,
-    pub binaries: Vec<BinaryInstall>,
-}
-
-/// Canonical list of all binary-producing Blood repositories (matches `/skill:blood_apps`).
-pub fn known_blood_apps() -> Vec<BloodApp> {
-    [
-        BloodApp {
-            app: "hlab",
-            repo: "blood_lab",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hlab", "hlab_app", "blood_lab"],
-            extra_make_targets: [],
-            binaries: [
-                BinaryInstall { src: "target/hlab", bin_name: "hlab" },
-            ],
-        },
-        BloodApp {
-            app: "hnav",
-            repo: "blood_navigator",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hnav", "hero_navigator", "blood_navigator"],
-            extra_make_targets: [],
-            binaries: [
-                BinaryInstall { src: "target/hnav", bin_name: "hnav" },
-            ],
-        },
-        BloodApp {
-            app: "hoffice",
-            repo: "blood_office",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hoffice", "hoffice_cli", "blood_office"],
-            extra_make_targets: [],
-            binaries: [
-                BinaryInstall { src: "target/bloodoffice-ui", bin_name: "hoffice" },
-                BinaryInstall { src: "target/bloodoffice", bin_name: "hoffice_cli" },
-            ],
-        },
-        BloodApp {
-            app: "hbiz",
-            repo: "blood_business",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hbiz", "hbiz_server", "blood_business"],
-            extra_make_targets: ["app"],
-            binaries: [
-                BinaryInstall { src: "target/business_app", bin_name: "hbiz" },
-                BinaryInstall { src: "target/blood_business", bin_name: "hbiz_server" },
-            ],
-        },
-        BloodApp {
-            app: "hcommunicator",
-            repo: "blood_communicator",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hcommunicator", "hchat", "hmail", "hcal", "hcontacts", "blood_communicator"],
-            extra_make_targets: ["windows"],
-            binaries: [
-                BinaryInstall { src: "target/blood_communicator", bin_name: "hcommunicator" },
-                BinaryInstall { src: "target/hchat", bin_name: "hchat" },
-                BinaryInstall { src: "target/hmail", bin_name: "hmail" },
-                BinaryInstall { src: "target/hcal", bin_name: "hcal" },
-                BinaryInstall { src: "target/hcontacts", bin_name: "hcontacts" },
-            ],
-        },
-        BloodApp {
-            app: "hplanner",
-            repo: "blood_planner",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hplanner", "hplanner_server", "blood_planner"],
-            extra_make_targets: ["app"],
-            binaries: [
-                BinaryInstall { src: "target/planner_app", bin_name: "hplanner" },
-                BinaryInstall { src: "target/blood_planner", bin_name: "hplanner_server" },
-            ],
-        },
-        BloodApp {
-            app: "hcode",
-            repo: "blood_code",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hcode", "hcode_server", "blood_code"],
-            extra_make_targets: ["app"],
-            binaries: [
-                BinaryInstall { src: "target/code_app", bin_name: "hcode" },
-                BinaryInstall { src: "target/blood_code", bin_name: "hcode_server" },
-            ],
-        },
-        BloodApp {
-            app: "hfoundry",
-            repo: "blood_foundry",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hfoundry", "hfoundry_app", "hfoundry_client", "blood_foundry"],
-            extra_make_targets: ["app"],
-            binaries: [
-                BinaryInstall { src: "target/foundry_server", bin_name: "hfoundry" },
-                BinaryInstall { src: "target/foundry_app", bin_name: "hfoundry_app" },
-                BinaryInstall { src: "target/foundry_client", bin_name: "hfoundry_client" },
-            ],
-        },
-        BloodApp {
-            app: "hboard",
-            repo: "blood_whiteboard",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hboard", "hboard_server", "hwhiteboard", "blood_whiteboard"],
-            extra_make_targets: ["app"],
-            binaries: [
-                BinaryInstall { src: "target/whiteboard_app", bin_name: "hboard" },
-                BinaryInstall { src: "target/blood_whiteboard", bin_name: "hboard_server" },
-            ],
-        },
-        BloodApp {
-            app: "hpub",
-            repo: "blood_publisher",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hpub", "hpublisher", "blood_publisher"],
-            extra_make_targets: [],
-            binaries: [
-                BinaryInstall { src: "target/blood_publisher", bin_name: "hpub" },
-            ],
-        },
-        BloodApp {
-            app: "hoschema",
-            repo: "blood_oschema",
-            org: "blood_code",
-            branch: "development",
-            aliases: ["hoschema", "blood_oschema"],
-            extra_make_targets: [],
-            binaries: [
-                BinaryInstall { src: "target/bin/oschema", bin_name: "hoschema" },
-            ],
-        },
-    ]
-}
-
-/// Resolve a short app name (`hnav`, `hoffice`, `hbiz`, `hboard`, `hchat`, ...) or repo name
-/// to its canonical [[BloodApp]] entry.
-pub fn resolve_blood_app(query: str) -> Option<BloodApp> {
-    let q = query.trim().lower()
-    if q.is_empty() { return .None }
-    for item in known_blood_apps() {
-        if item.app == q || item.repo == q {
-            return .Some(item.clone())
-        }
-        for alias in item.aliases {
-            if alias == q {
-                return .Some(item.clone())
-            }
-        }
-    }
-    .None
-}
-
 /// Detect whether `dir` is a Blood repo, a Rust repo, or unknown.
 pub fn detect_kind(dir: str) -> RepoKind needs { std.sys.Fs } {
     let has_ws = std.sys.Fs.exists("$dir/workspace.blood") catch { _ => false }
@@ -218,7 +42,7 @@ priv fn run_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Pro
     let out = std.sys.Process.run_status(std.sys.Command {
         cwd: dir.clone(),
         args: args.clone(),
-        timeout_ns: 600_000_000_000,
+        timeout_ns: 1_800_000_000_000,
         ..std.sys.command(prog)
     }) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot run $prog: $kind" } }
     if !(out.status is .Code(0)) {
@@ -257,7 +81,7 @@ pub fn ensure_blood_app_repo(code_dir: str, app: BloodApp, pull: bool) -> (str, 
         }
         let cur = (run_step(dir.clone(), "git", ["rev-parse", "--abbrev-ref", "HEAD"]) catch { _ => "" }).trim().clone()
         if cur != app.branch {
-            let _ = try run_step(dir.clone(), "git", ["checkout", app.branch.clone()])
+            let _ = run_step(dir.clone(), "git", ["checkout", app.branch.clone()]) catch { BuildError { text } => fail BuildError { text: "${app.repo} is on branch $cur and cannot go to ${app.branch}: $text" } }
         }
         let ff = try run_step(dir.clone(), "git", ["merge", "--ff-only", "origin/${app.branch}"])
         if ff is .Err(_) {
@@ -274,76 +98,42 @@ priv fn makefile_has_target(dir: str, target: str) -> bool needs { std.sys.Fs } 
     rmk.contains("\n$target:") || rmk.starts_with("$target:")
 }
 
-/// Atomically install a built binary (`src_path`) into `bin_dir/bin_name` (copy to `.new`, then `mv -f`).
-priv fn install_binary_atomic(dir: str, src_rel: str, bin_dir: str, bin_name: str) -> str needs { std.sys.Fs, std.sys.Process } fails { BuildError } {
-    let src = "$dir/$src_rel"
-    if !(std.sys.Fs.exists(src.clone()) catch { _ => false }) {
-        fail BuildError { text: "expected built binary not found: $src" }
-    }
-    std.sys.Fs.make_dir_all(bin_dir.clone()) catch { _ => () }
-    let dst = "$bin_dir/$bin_name"
-    let tmp = "$dst.new"
-    let _ = run_step(dir.clone(), "cp", [src, tmp.clone()])?
-    let _ = run_step(dir, "mv", ["-f", tmp, dst.clone()])?
-    "✓ installed $dst"
-}
-
-/// Build a native Blood repo at `dir`.
-pub fn build_repo(dir: str, opts: BuildOptions) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { BuildError } {
-    build_repo_for_app(dir, opts, "", [], [])?
-}
-
-/// Build a native Blood repo at `dir`, running any `extra_make_targets` (e.g. `app`, `windows`)
-/// and atomically installing all mapped `binaries` into `bin_dir` (`~/hero/bin/<h*>`).
-pub fn build_repo_for_app(
-    dir: str,
-    opts: BuildOptions,
-    bin_dir: str,
-    extra_make_targets: Vec<str>,
-    binaries: Vec<BinaryInstall>,
-) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { BuildError } {
+/// Build a native Blood repo at `dir`. Of a known app, `make install` puts its programs in `bin_dir`, and each must be new there.
+pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodApp>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { BuildError } {
     let log: Vec<str> = []
     match detect_kind(dir) {
         .Rust => fail BuildError { text: "$dir is a Rust repo (Cargo.toml): hlab build is Blood-native; use `lab build` or the build farm" },
         .Unknown => fail BuildError { text: "$dir has no workspace.blood or package.blood" },
         .Blood => (),
     }
-    let has_make = std.sys.Fs.exists("$dir/Makefile") catch { _ => false }
-    if has_make {
-        let targets: Vec<str> = if opts.check_only {
-            ["check"]
-        } else if opts.restart {
-            ["run"]
-        } else if opts.install {
-            if makefile_has_target(dir, "release") {
-                ["release"]
-            } else if makefile_has_target(dir, "install") {
-                ["install"]
-            } else {
-                ["build"]
-            }
-        } else if opts.release {
-            if makefile_has_target(dir, "release") { ["release"] } else { ["build"] }
-        } else {
-            ["build"]
+    if std.sys.Fs.exists("$dir/Makefile") catch { _ => false } {
+        let installs = opts.install && !opts.check_only && app is .Some(_)
+        let target = if opts.check_only { "check" }
+            else if installs { "install" }
+            else if (opts.release || opts.install) && makefile_has_target(dir, "release") { "release" }
+            else { "build" }
+        let before: Vec<u64> = []
+        if installs && app is .Some(a) {
+            if !makefile_has_target(dir, "install") { fail BuildError { text: "$dir has no `make install`" } }
+            for b in a.binaries { before.push(inode_of("$bin_dir/$b")) }
         }
-        if !opts.check_only {
-            for extra in extra_make_targets {
-                if makefile_has_target(dir, extra) {
-                    targets.push(extra.clone())
-                }
-            }
-        }
-        let args: Vec<str> = ["--no-print-directory"]
-        for t in targets { args.push(t.clone()) }
-        log.push("→ make ${std.text.join(args, " ")} (in $dir)")
-        let out = run_step(dir.clone(), "make", args)?
+        log.push("→ make $target (in $dir)")
+        let out = run_step(dir.clone(), "env", ["PATH_BIN=$bin_dir", "make", "--no-print-directory", target])?
         if !out.trim().is_empty() { log.push(out.trim().clone()) }
-
-        if opts.install && !opts.check_only && !bin_dir.is_empty() && !binaries.is_empty() {
-            for b in binaries {
-                let msg = install_binary_atomic(dir.clone(), b.src.clone(), bin_dir.clone(), b.bin_name.clone())?
-                log.push(msg)
+        if installs && app is .Some(a) {
+            for i in 0..a.binaries.len() {
+                let path = "$bin_dir/${a.binaries[i]}"
+                if !is_program(path) { fail BuildError { text: "make install in $dir did not give $path" } }
+                // It is a new file and a rename, so the same file means that it was not installed.
+                if inode_of(path) == before[i] { fail BuildError { text: "make install in $dir left the old $path" } }
+                log.push("✓ installed $path")
+            }
+        }
+        if opts.restart && !opts.check_only {
+            if app is .Some(a) && a.server != "" {
+                log.push(run_step(dir.clone(), "$bin_dir/${a.server}", ["--restart"])?.trim().clone())
+            } else if app is .None && makefile_has_target(dir, "restart") {
+                log.push(run_step(dir.clone(), "make", ["--no-print-directory", "restart"])?.trim().clone())
             }
         }
         return log
@@ -363,4 +153,9 @@ pub fn build_repo_for_app(
         if !out.trim().is_empty() { log.push(out.trim().clone()) }
     }
     log
+}
+
+/// Which file it is, or 0 when it is not there.
+priv fn inode_of(path: str) -> u64 needs { std.sys.Fs } {
+    if (try std.sys.Fs.lstat(path)) is .Ok(s) { s.inode } else { 0 }
 }

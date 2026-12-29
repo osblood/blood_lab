@@ -15,7 +15,7 @@ test "detect_kind distinguishes Blood, Rust, and unknown dirs" {
 }
 
 test "resolve_blood_app resolves short names, aliases, and repo names" {
-    assert lab_build.known_blood_apps().len() == 11
+    assert lab_build.known_blood_apps().len() == 13
 
     let .Some(nav) = lab_build.resolve_blood_app("hnav") else { assert false; return }
     assert nav.repo == "blood_navigator"
@@ -42,4 +42,62 @@ test "resolve_blood_app resolves short names, aliases, and repo names" {
     assert lab.repo == "blood_lab"
 
     assert lab_build.resolve_blood_app("nonexistent_app").is_none()
+}
+
+test "one name for one thing: what is kept is a program, and no old name is in use" {
+    let seen: Set<str> = Set.new()
+    for a in lab_build.known_blood_apps() {
+        assert (a.server == "") == (a.service == "")
+        assert a.server == "" || a.binaries.contains(a.server)
+        for b in a.binaries { assert seen.insert(b.clone()) }
+        for o in a.old { assert lab_build.may_remove(o) }
+        // The repo name finds it, so what somebody typed before still works.
+        assert lab_build.resolve_blood_app(a.repo) is .Some(_)
+    }
+    assert lab_build.proc_name("hboard") == "hboard_server" && lab_build.proc_name("blood_whiteboard") == "hboard_server"
+    assert lab_build.proc_name("hero_router") == "hero_router" && lab_build.proc_name("hnav") == "hnav"
+}
+
+test "only plain old names may go" {
+    for n in ["", ".", "..", "../x", "a/b", "hero_navigator", "hero_proc", "hero", "hlab", "hboard_server"] { assert !lab_build.may_remove(n) }
+    assert lab_build.may_remove("blood_whiteboard") && lab_build.may_remove("bloodoffice-ui")
+}
+
+/// A machine where only these run, without a hero_proc.
+priv layer Runs(line: str): std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { std.sys.Output { status: .Code(0), stderr: "", stdout: line.clone() } }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() { () }
+    fn exit(code: u8) { () }
+}
+
+test "old programs go only when the new ones are there, and nothing uses them" {
+    let p = lab_core.paths_for_home("/none")
+    let .Some(app) = lab_build.resolve_blood_app("hboard") else { assert false; return }
+    let old = "${p.bin}/blood_whiteboard"
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(p.bin) ?? ()
+        std.sys.write_text(old, "x") ?? ()
+        std.sys.write_text("${p.bin}/hboard", "x") ?? ()
+        provide { Runs("") } {
+            let r = lab_build.clean_app(p, app, false)
+            assert r.problems.is_empty() && r.lines.len() == 1 && (std.sys.Fs.exists(old) ?? false)
+        }
+        std.sys.write_text("${p.bin}/hboard_server", "x") ?? ()
+        provide { Runs("$old --server\n") } {
+            assert lab_build.clean_app(p, app, false).problems.len() == 1 && (std.sys.Fs.exists(old) ?? false)
+        }
+        // A hero_proc that does not answer can still start the old one.
+        std.sys.write_text("${p.bin}/hero_proc", "x") ?? ()
+        provide { Runs("") } { assert lab_build.clean_app(p, app, false).problems.len() == 1 && (std.sys.Fs.exists(old) ?? false) }
+        std.sys.Fs.remove("${p.bin}/hero_proc") ?? ()
+        provide { Runs("/bin/sh\n") } {
+            assert lab_build.clean_app(p, app, true).lines == ["would remove $old"] && (std.sys.Fs.exists(old) ?? false)
+            assert lab_build.clean_app(p, app, false).lines == ["removed $old"] && !(std.sys.Fs.exists(old) ?? true)
+            assert lab_build.clean_app(p, app, false).lines.is_empty()
+            assert std.sys.Fs.exists("${p.bin}/hboard") ?? false
+        }
+    } }
 }

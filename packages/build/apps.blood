@@ -1,0 +1,178 @@
+/// Every Blood app: its programs, its service, and the names it had before. All of hlab reads this one list.
+///
+/// One name for one thing: a service is kept in hero_proc under the name of its program (`server`). The name on the
+/// socket (`service`) is that of the contract: other Heroes, rights and folders with data know it by that.
+namespace lab_build
+
+@derive(Eq, Show, std.Json)
+pub struct BloodApp {
+    pub app: str,
+    pub repo: str,
+    /// Of its socket, or empty when it has no server.
+    pub service: str = "",
+    /// The program that hero_proc keeps, and its name there. Empty when it has no server.
+    pub server: str = "",
+    /// What `make install` puts in `~/hero/bin`.
+    pub binaries: Vec<str>,
+    /// Program files of before, that go away.
+    pub old: Vec<str> = [],
+    /// Other words for it on the command line.
+    pub aliases: Vec<str> = [],
+    pub org: str = "blood_code",
+    pub branch: str = "development",
+}
+
+/// In the order to install them: what others use comes first. The same as skill blood_apps.
+pub fn known_blood_apps() -> Vec<BloodApp> {
+    [
+        BloodApp { app: "hoschema", repo: "blood_oschema", binaries: ["hoschema"], old: ["blood_oschema"] },
+        BloodApp { app: "hlab", repo: "blood_lab", service: "blood_lab", server: "hlab", binaries: ["hlab", "hlab_app"], old: ["blood_lab", "blood_lab_app"] },
+        BloodApp { app: "hfoundry", repo: "blood_foundry", service: "blood_foundry", server: "hfoundry", binaries: ["hfoundry", "hfoundry_app", "hfoundry_client"], old: ["blood_foundry", "blood_foundry_app", "blood_foundry_client"] },
+        BloodApp { app: "hnav", repo: "blood_navigator", binaries: ["hnav"], old: ["blood_navigator"] },
+        BloodApp { app: "hoffice", repo: "blood_office", service: "blood_office", server: "hoffice", binaries: ["hoffice"], old: ["hoffice_cli", "bloodoffice", "bloodoffice-ui", "blood_office"] },
+        BloodApp { app: "hbiz", repo: "blood_business", service: "blood_business", server: "hbiz_server", binaries: ["hbiz", "hbiz_server"], old: ["blood_business"] },
+        BloodApp { app: "hcommunicator", repo: "blood_communicator", service: "blood_communicator", server: "hcommunicator", binaries: ["hcommunicator", "hchat", "hmail", "hcal", "hcontacts"], old: ["blood_communicator"] },
+        BloodApp { app: "hplanner", repo: "blood_planner", service: "blood_planner", server: "hplanner_server", binaries: ["hplanner", "hplanner_server"], old: ["blood_planner"] },
+        BloodApp { app: "hcode", repo: "blood_code", service: "blood_code", server: "hcode_server", binaries: ["hcode", "hcode_server"], old: ["blood_code"] },
+        BloodApp { app: "hboard", repo: "blood_whiteboard", service: "blood_whiteboard", server: "hboard_server", binaries: ["hboard", "hboard_server"], old: ["blood_whiteboard"], aliases: ["hwhiteboard"] },
+        BloodApp { app: "hpub", repo: "blood_publisher", service: "blood_publisher", server: "hpub", binaries: ["hpub"], old: ["blood_publisher"], aliases: ["hpublisher"] },
+        // These two have no short name yet: their programs are named as their services.
+        BloodApp { app: "blood_doc_generator", repo: "blood_doc_generator", service: "blood_doc_generator", server: "blood_doc_generator", binaries: ["blood_doc_generator"] },
+        BloodApp { app: "blood_buildmaster", repo: "blood_buildmaster", service: "blood_buildmaster", server: "blood_buildmaster", binaries: ["blood_buildmaster"] },
+    ]
+}
+
+/// All our Blood repos, in the order to push them: `lib.rev` of the others names a commit of blood_lib that must be there.
+pub fn known_blood_repos() -> Vec<str> {
+    let all: Vec<str> = ["poraui", "blood_lib"]
+    for a in known_blood_apps() { all.push(a.repo.clone()) }
+    // Without a program: skills, manuals, and a specification.
+    all.push("blood_skills")
+    all.push("blood_agent")
+    all.push("blood_home")
+    all
+}
+
+/// By the name of the app, its repo, one of its programs, or another word for it.
+pub fn resolve_blood_app(query: str) -> Option<BloodApp> {
+    let q = query.trim().lower()
+    if q.is_empty() { return .None }
+    for a in known_blood_apps() {
+        if a.app == q || a.repo == q || a.binaries.contains(q) || a.aliases.contains(q) { return .Some(a.clone()) }
+    }
+    .None
+}
+
+/// The name in hero_proc: that of the program of a Blood app, else what was given.
+pub fn proc_name(query: str) -> str {
+    if resolve_blood_app(query) is .Some(a) && a.server != "" { a.server.clone() } else { query.clone() }
+}
+
+/// A file that may go: a plain name, never one of the Rust programs, never one that is in use for an app.
+pub fn may_remove(name: str) -> bool {
+    if name == "" || name.contains("/") || name.starts_with(".") || name.starts_with("hero") { return false }
+    for a in known_blood_apps() { if a.binaries.contains(name) { return false } }
+    true
+}
+
+/// How an app stands on this machine.
+@derive(std.Json)
+pub struct AppState {
+    pub app: str,
+    pub repo: str,
+    pub service: str,
+    pub server: str,
+    /// `running` and the other words of hero_proc, `not kept`, or empty when it has no server.
+    pub state: str,
+    pub installed: Vec<str>,
+    pub missing: Vec<str>,
+    pub old_programs: Vec<str>,
+    /// hero_proc still has it under the name of the service.
+    pub old_service: bool,
+}
+
+/// A program that is there and may be run.
+pub fn is_program(path: str) -> bool needs { std.sys.Fs } {
+    // Through a link: what counts is where it leads.
+    let real = std.sys.Fs.resolve(path) ?? return false
+    let s = std.sys.Fs.stat(real) ?? return false
+    s.kind == std.sys.FileKind.File && s.len > 0 && (s.mode == 0u16 || (s.mode & 0o111u16) != 0u16)
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Ok(_) }
+
+/// `names`: what hero_proc keeps.
+pub fn state_of(p: lab_core.Paths, a: BloodApp, names: Vec<str>) -> AppState needs { std.sys.Fs, std.sys.Net, std.sys.Unix } {
+    let s = AppState { app: a.app.clone(), repo: a.repo.clone(), service: a.service.clone(), server: a.server.clone(), state: "", installed: [], missing: [], old_programs: [], old_service: a.service != a.server && names.contains(a.service) }
+    for b in a.binaries { if is_program("${p.bin}/$b") { s.installed.push(b.clone()) } else { s.missing.push(b.clone()) } }
+    for o in a.old { if may_remove(o) && is_there("${p.bin}/$o") { s.old_programs.push(o.clone()) } }
+    if a.server != "" {
+        let at = if names.contains(a.server) { a.server.clone() } else if s.old_service { a.service.clone() } else { "" }
+        s.state = if at == "" { "not kept" } else { (lab_services.service_status(p, at) catch { _ => lab_services.ServiceStatus {} }).state.clone() }
+    }
+    s
+}
+
+pub struct Cleaned {
+    pub lines: Vec<str> = [],
+    /// What could not be done, and why.
+    pub problems: Vec<str> = [],
+}
+
+/// The paths of all programs that run.
+priv fn running_programs() -> Vec<str> needs { std.sys.Process } fails { BuildError } {
+    let out = run_step("", "ps", ["-axo", "args="])?
+    let all: Vec<str> = []
+    for l in out.lines() {
+        let words = std.text.split_whitespace(l)
+        if words.len() > 0 { all.push(words[0].clone()) }
+    }
+    all
+}
+
+/// Takes away what an app left under its old names: first in hero_proc, then the program files.
+/// Nothing goes before what replaces it is there, and data is never touched.
+pub fn clean_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process } {
+    let done = Cleaned {}
+    let alive = lab_services.proc_alive(p)
+    let names: Vec<str> = []
+    if alive {
+        names = lab_services.service_names(p) catch { lab_services.ServicesError { text } => { done.problems.push("${a.app}: hero_proc does not say what it keeps, nothing is removed: $text"); return done } }
+    }
+    let s = state_of(p, a, names)
+    if s.old_programs.is_empty() && !s.old_service { return done }
+    if !s.missing.is_empty() {
+        done.lines.push("${a.app}: its old names stay, for ${std.text.join(s.missing, ", ")} is not installed yet: hlab build ${a.app}")
+        return done
+    }
+    // What it keeps can still start an old program.
+    if !alive && is_there("${p.bin}/hero_proc") {
+        done.problems.push("${a.app}: hero_proc does not answer, so its old names stay. Start hero_proc, then: hlab apps clean")
+        return done
+    }
+    if s.old_service {
+        let word = if s.state == "running" || s.state == "starting" { "--restart" } else { "--register" }
+        if dry { done.lines.push("would move ${a.service} to ${a.server} in hero_proc (${a.server} $word)") }
+        else {
+            let _ = run_step("", "${p.bin}/${a.server}", [word]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+            // Asked again: a program from before this rule keeps the old name.
+            let now = lab_services.service_names(p) ?? []
+            if now.contains(a.service) || !now.contains(a.server) {
+                done.problems.push("${a.app}: hero_proc still has ${a.service}, or does not have ${a.server}. Is ${a.server} of an old build? hlab build ${a.app}")
+                return done
+            }
+            done.lines.push("hero_proc: ${a.service} is now ${a.server}")
+        }
+    }
+    let busy = running_programs() catch { BuildError { text } => { done.problems.push("${a.app}: cannot see what runs, so no program is removed: $text"); return done } }
+    for o in s.old_programs {
+        let path = "${p.bin}/$o"
+        let kind = (std.sys.Fs.lstat(path) ?? continue).kind
+        if kind != std.sys.FileKind.File && kind != std.sys.FileKind.Symlink { done.problems.push("$path is no file: it stays"); continue }
+        if busy.contains(path) && !(dry && s.old_service) { done.problems.push("$path runs now: it stays. End it, then: hlab apps clean"); continue }
+        if dry { done.lines.push("would remove $path"); continue }
+        std.sys.Fs.remove(path) catch { std.sys.IoError { kind, .. } => { done.problems.push("cannot remove $path: $kind"); continue } }
+        done.lines.push("removed $path")
+    }
+    done
+}

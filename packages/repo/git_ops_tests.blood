@@ -11,3 +11,7 @@ test "protected branch policy blocks direct main push when development exists" {
     check_push_allowed("main", false, PushOptions {})?
     check_push_allowed("development", true, PushOptions {})?
 }
+
+test "secrets are seen in what is new or changed" {
+    assert secret_files(" M a.blood\n?? .env\n?? x/server.pem\n D old.key\n?? .env.example\n") == [".env", "x/server.pem"]
+}

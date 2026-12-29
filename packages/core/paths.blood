@@ -42,7 +42,7 @@ pub fn hero_bin(name: str) -> str needs { std.sys.Env } {
 
 pub struct CoreError { pub text: str }
 
-/// Render `blood_lab path --shell <bash|zsh|sh|json>` output.
+/// Render `hlab path --shell <bash|zsh|sh|json>` output.
 pub fn render_path_exports(p: Paths, shell: str) -> str fails { CoreError } {
     if shell == "json" {
         return "${std.json.encode(p)}\n"

@@ -1,0 +1,131 @@
+/// `hlab apps` and `hlab build`: the Blood apps of this machine.
+namespace lab
+
+priv fn wrong(text: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text); 2 }
+
+/// Says what was cleaned. True: all went well.
+priv fn cleaned(p: lab_core.Paths, app: lab_build.BloodApp, dry: bool) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let r = lab_build.clean_app(p, app, dry)
+    for l in r.lines { command_line.say("  $l") }
+    for x in r.problems { std.sys.Stdio.eprintln("  ! $x") }
+    r.problems.is_empty()
+}
+
+priv fn cmd_apps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let usage = "usage: hlab apps list [--json] | names | clean [NAME...] [--dry-run]"
+    let p = lab_core.paths()
+    let sub = if args.len() > 1 { args[1].clone() } else { "list" }
+    let picked: Vec<lab_build.BloodApp> = []
+    let (json, dry) = (false, false)
+    for i in 2..args.len() {
+        let a = args[i]
+        if a == "--json" && sub == "list" { json = true }
+        else if a == "--dry-run" && sub == "clean" { dry = true }
+        else if a.starts_with("-") || sub == "names" { return wrong(usage) }
+        else if lab_build.resolve_blood_app(a) is .Some(app) { picked.push(app) }
+        else { return wrong("hlab apps: there is no Blood app `$a`, see: hlab apps list") }
+    }
+    if picked.is_empty() { picked = lab_build.known_blood_apps() }
+    match sub {
+        "names" => { for a in picked { command_line.say(a.app) }; 0 },
+        "clean" => {
+            let good = true
+            for a in picked { if !cleaned(p, a, dry) { good = false } }
+            if good { 0 } else { 1 }
+        },
+        "list" => {
+            let names = lab_services.service_names(p) ?? []
+            let all: Vec<lab_build.AppState> = []
+            for a in picked { all.push(lab_build.state_of(p, a, names)) }
+            if json { command_line.say(std.json.encode(all)); return 0 }
+            for s in all {
+                command_line.say("${lab_core.pad_right(s.app, 20)} ${lab_core.pad_right(s.repo, 20)} ${lab_core.pad_right(if s.server == "" { "-" } else { "${s.server}: ${s.state}" }, 28)} ${std.text.join(s.installed, " ")}")
+                if !s.missing.is_empty() { command_line.say("    not installed: ${std.text.join(s.missing, " ")}") }
+                if s.old_service { command_line.say("    old name in hero_proc: ${s.service}") }
+                if !s.old_programs.is_empty() { command_line.say("    old programs: ${std.text.join(s.old_programs, " ")}") }
+            }
+            0
+        },
+        _ => wrong(usage),
+    }
+}
+
+/// Builds one repo, and takes away the old names of its app. True: all went well.
+priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, opts: lab_build.BuildOptions) -> bool
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
+{
+    try {
+        let at = dir.clone()
+        if app is .Some(a) && dir == "" {
+            let (d, prep) = lab_build.ensure_blood_app_repo(p.code, a, opts.pull)?
+            for l in prep { command_line.say(l) }
+            at = d
+        }
+        for l in lab_build.build_repo(at, opts, p.bin, app)? { command_line.say(l) }
+    } catch { lab_build.BuildError { text } => { std.sys.Stdio.eprintln("✗ ${if app is .Some(a) { a.app.clone() } else { dir.clone() }}: $text"); return false } }
+    if app is .Some(a) && opts.install && !opts.check_only { cleaned(p, a, false) } else { true }
+}
+
+priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let p = lab_core.paths()
+    let targets: Vec<str> = []
+    let opts = lab_build.BuildOptions {}
+    let all = false
+    for i in 1..args.len() {
+        match args[i] {
+            "--check" => { opts.check_only = true; opts.install = false },
+            "--release" => opts.release = true,
+            "--install" => opts.install = true,
+            "--no-install" => opts.install = false,
+            "--restart" => opts.restart = true,
+            "--no-test" => opts.run_tests = false,
+            "--pull" => opts.pull = true,
+            "--no-pull" => opts.pull = false,
+            "--all" | "all" => all = true,
+            "--list" => return cmd_apps(["apps", "list"]),
+            a => { if a.starts_with("-") { return wrong("hlab build does not know $a, see: hlab --help") }; targets.push(a.clone()) },
+        }
+    }
+    let bad: Vec<str> = []
+    if all {
+        for a in lab_build.known_blood_apps() { if !built(p, "", .Some(a.clone()), opts) { bad.push(a.app.clone()) } }
+    } else {
+        if targets.is_empty() { targets.push(".") }
+        for t in targets {
+            let good = if t == "." || t.starts_with("/") {
+                let dir = std.sys.Fs.resolve(t) ?? t.clone()
+                let parts = dir.split("/")
+                // Only the checkout itself is the app: a folder of the same name elsewhere is not.
+                let app = lab_build.resolve_blood_app(parts[parts.len() - 1])
+                built(p, dir.clone(), if app is .Some(a) && a.repo == parts[parts.len() - 1] { app } else { .None }, opts)
+            } else if lab_build.resolve_blood_app(t) is .Some(a) { built(p, "", .Some(a), opts) }
+            else {
+                match (try lab_repo.resolve_unique(lab_repo.scan_local_repos(p.code), t)) {
+                    .Ok(hit) => built(p, hit.path, lab_build.resolve_blood_app(hit.name), opts),
+                    .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("hlab build: $text"); false },
+                }
+            }
+            if !good { bad.push(t.clone()) }
+        }
+    }
+    if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not good: ${std.text.join(bad, ", ")}"); 1 }
+}
+
+/// `hlab repo push all`: every Blood repo with something to push, blood_lib first.
+priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let bad: Vec<str> = []
+    for name in lab_build.known_blood_repos() {
+        let dir = "${p.code}/$name"
+        if !(std.sys.Fs.exists("$dir/.git") ?? false) { continue }
+        match (try lab_repo.push_repo(dir, opts, dry)) {
+            .Ok(r) => command_line.say("${if r.pushed { "✓" } else { " " }} ${lab_core.pad_right(name, 20)} ${r.summary}"),
+            .Err(lab_repo.RepoError { text }) => {
+                std.sys.Stdio.eprintln("✗ $name: $text")
+                // The others name a commit of these.
+                if name == "poraui" || name == "blood_lib" { return 1 }
+                bad.push(name.clone())
+            },
+        }
+    }
+    if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not pushed: ${std.text.join(bad, ", ")}"); 1 }
+}

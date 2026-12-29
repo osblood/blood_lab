@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 #
 # Bootstrap Blood, build `hlab` (blood_lab) from source, and install all known
-# Blood Hero binaries into ~/hero/bin.
+# Blood Hero binaries into ~/hero/bin. Then it takes away what is left of their old names: the
+# programs (blood_whiteboard, bloodoffice, ...) and their entries in hero_proc.
+#
+# It can be run again at any time. It never throws work away, never removes an old program before
+# the new one is there and hero_proc uses it, and never touches data.
 #
 #   curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash
 #   bash <blood_lab>/scripts/hlab_build.sh [OPTIONS]
@@ -23,26 +27,16 @@ PATH_CODE="${PATH_CODE:-$PATH_ROOT/code}"
 BLOOD_LINK="${BLOOD_LINK:-$HOME/.local/blood}"
 NET_TIMEOUT="${NET_TIMEOUT:-30}"
 
-# Default ordered list of known Blood apps to install via `hlab build <app> --install`
-# (hoschema & hfoundry first, since other services use them; hlab is already installed in step 4).
-DEFAULT_APPS=(
-    hoschema
-    hfoundry
-    hnav
-    hoffice
-    hbiz
-    hcommunicator
-    hplanner
-    hcode
-    hboard
-    hpub
-)
+# Which apps there are, and their order, only hlab knows: `hlab apps names`.
 
 ONLY_HLAB=0
 DRY_RUN=0
 FORCE=0
 PULL_APPS=0
 CONTINUE_ON_ERROR=0
+CLEAN=1
+RESTART=0
+LOCK=""
 CUSTOM_APPS=""
 STEP="starting up"
 DIED=0
@@ -65,19 +59,41 @@ on_err() {
 }
 trap 'on_err $LINENO' ERR
 
+# One at a time. A lock of a run that is gone does not count.
+take_lock() {
+    STEP="look whether another run is busy"
+    [ "$DRY_RUN" -eq 0 ] || return 0
+    local dir="$PATH_ROOT/var/hlab_build.lock" other
+    mkdir -p "$PATH_ROOT/var"
+    if ! mkdir "$dir" 2>/dev/null; then
+        other=$(cat "$dir/pid" 2>/dev/null || true)
+        if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then die "another run is busy (process $other)"; fi
+        warn "a run before this one did not end well; taking over its lock"
+    fi
+    echo $$ > "$dir/pid"
+    LOCK="$dir"
+    trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null || true' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM HUP
+}
+
 usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS]
 
 Defensively bootstrap the Blood toolchain, clone/update blood_lab, compile hlab,
-and use hlab to build & install all known Blood Hero binaries into \$PATH_BIN.
+use hlab to build & install all known Blood Hero binaries into \$PATH_BIN, and take
+away what is left of their old names.
 
 Options:
   --branch <NAME>       Git branch to use (default: $HLAB_REF)
   --only-hlab           Stop after building and installing hlab
   --apps "<A B ...>"    Space-separated list of apps to install (default: all known Blood apps)
   --pull                Fast-forward existing app repos before building
-  --force               Reset dirty local checkouts of blood_lab/blood_lib/blood_oschema
+  --force               Take the state of the Forge for blood_lab/blood_lib/blood_oschema/poraui. Local work
+                        there is kept: changes in \`git stash\`, commits on a branch hlab_build_kept_<time>
+  --restart             Restart the services of the apps, so that they use the new programs
+  --no-clean            Leave old programs and old names in hero_proc
   --continue-on-error   Keep building remaining apps if one fails
   --dry-run             Print planned actions without modifying anything
   -h, --help            Show this help
@@ -107,6 +123,10 @@ parse_args() {
                 PULL_APPS=1; shift ;;
             --force)
                 FORCE=1; shift ;;
+            --restart)
+                RESTART=1; shift ;;
+            --no-clean)
+                CLEAN=0; shift ;;
             --continue-on-error)
                 CONTINUE_ON_ERROR=1; shift ;;
             --dry-run)
@@ -124,6 +144,30 @@ parse_args() {
 # ---------------------------------------------------------------------------
 
 has_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+# hlab always works in $HOME/hero, so other folders would give two halves.
+check_folders() {
+    STEP="check the folders"
+    [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ -d "$HOME" ] || die "HOME is not a home folder: '${HOME:-}'"
+    local v
+    for v in PATH_ROOT PATH_BIN PATH_CODE BLOOD_LINK; do
+        case "${!v}" in /*) ;; *) die "$v must be a full path, not '${!v}'" ;; esac
+        case "${!v}" in *[[:space:]]*) die "$v has a space in it, and make can not work with that: '${!v}'" ;; esac
+    done
+    [ "$PATH_ROOT" = "$HOME/hero" ] && [ "$PATH_BIN" = "$HOME/hero/bin" ] && [ "$PATH_CODE" = "$HOME/hero/code" ] ||
+        die "hlab works in $HOME/hero only: PATH_ROOT, PATH_BIN and PATH_CODE can not be elsewhere"
+    [[ "$HLAB_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || die "this is no branch name: '$HLAB_REF'"
+    [[ "$FORGE_URL" =~ ^https?:// ]] || die "FORGE_URL must begin with https://: '$FORGE_URL'"
+    [[ "$NET_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "NET_TIMEOUT is a number of seconds, not '$NET_TIMEOUT'"
+    [ "$(id -u)" -ne 0 ] || [ "$HOME" = /root ] || [ "$HOME" = /var/root ] || die "do not run this with sudo: files in $HOME would belong to root"
+    local at="$HOME" free
+    free=$(df -Pk "$at" | awk 'NR == 2 {print int($4 / 1048576)}')
+    [ "${free:-0}" -ge 5 ] || die "only ${free:-0} GB is free on the disk of $at, and 5 GB is needed"
+    if [ "$DRY_RUN" -eq 0 ]; then
+        mkdir -p "$PATH_BIN" "$PATH_CODE"
+        [ -w "$PATH_BIN" ] && [ -w "$PATH_CODE" ] || die "cannot write in $PATH_BIN or $PATH_CODE"
+    fi
+}
 
 preflight() {
     STEP="pre-flight host checks"
@@ -184,15 +228,18 @@ ensure_repo() {
             warn "fetch origin/$HLAB_REF failed for $repo; continuing with local checkout"
         fi
 
-        local cur_branch dirty
+        local cur_branch dirty kept
+        if [ -e "$dir/.git/MERGE_HEAD" ] || [ -d "$dir/.git/rebase-merge" ] || [ -d "$dir/.git/rebase-apply" ]; then
+            die "$dir is in the middle of a merge or rebase: finish that first"
+        fi
         cur_branch=$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
         dirty=$(git -C "$dir" status --porcelain 2>/dev/null || true)
 
         if [ -n "$dirty" ]; then
             if [ "$FORCE" -eq 1 ]; then
-                warn "$repo has local changes; --force specified, resetting to origin/$HLAB_REF"
-                git -C "$dir" reset --hard "origin/$HLAB_REF"
-                git -C "$dir" clean -fd
+                warn "$repo has local changes; --force: they are kept in 'git -C $dir stash list'"
+                git -C "$dir" stash push --include-untracked -m "hlab_build --force $(date +%Y%m%d_%H%M%S)" ||
+                    die "cannot put the changes of $repo aside, so nothing is reset"
             else
                 warn "$repo has uncommitted local changes; keeping local working tree (use --force to reset)"
                 if [ "$cur_branch" != "$HLAB_REF" ]; then
@@ -214,6 +261,9 @@ ensure_repo() {
         if git -C "$dir" show-ref --verify --quiet "refs/remotes/origin/$HLAB_REF"; then
             if ! git -C "$dir" merge --ff-only "origin/$HLAB_REF" >/dev/null 2>&1; then
                 if [ "$FORCE" -eq 1 ]; then
+                    kept="hlab_build_kept_$(date +%Y%m%d_%H%M%S)"
+                    git -C "$dir" branch "$kept" || die "cannot keep the commits of $repo, so nothing is reset"
+                    warn "$repo: local commits are kept on branch $kept"
                     git -C "$dir" reset --hard "origin/$HLAB_REF"
                 else
                     warn "$repo cannot fast-forward to origin/$HLAB_REF (local commits present); keeping local HEAD"
@@ -226,7 +276,13 @@ ensure_repo() {
             die "$dir exists but is not a git repository"
         fi
         say "Cloning $url (branch $HLAB_REF) into $dir..."
-        run_git_net clone --branch "$HLAB_REF" "$url" "$dir"
+        # In a folder beside it first: a clone that breaks off leaves no half repo behind.
+        local part="$dir.hlab_build_$$"
+        if ! run_git_net clone --branch "$HLAB_REF" "$url" "$part"; then
+            rm -rf "${part:?}"
+            die "cannot clone $url (branch $HLAB_REF)"
+        fi
+        mv "$part" "$dir"
         ok "cloned $repo at $(git -C "$dir" rev-parse --short HEAD)"
     fi
 }
@@ -307,15 +363,18 @@ build_and_install_hlab() {
         return 0
     fi
 
-    mkdir -p "$PATH_BIN"
     say "Building and installing hlab into $PATH_BIN/hlab..."
-    make --no-print-directory -C "$lab_dir" install BIN="$PATH_BIN" BLOOD="$BLOOD_LINK/blood"
-
-    [ -x "$PATH_BIN/hlab" ] || die "expected $PATH_BIN/hlab to be executable after build"
+    # The one that works now comes back when the new one does not.
+    local before="$PATH_BIN/.hlab.before"
+    rm -f "$before"
+    [ ! -f "$PATH_BIN/hlab" ] || cp -p "$PATH_BIN/hlab" "$before"
+    if ! make --no-print-directory -C "$lab_dir" install PATH_BIN="$PATH_BIN" BLOOD="$BLOOD_LINK/blood" ||
+       ! [ -x "$PATH_BIN/hlab" ] || [ -z "$("$PATH_BIN/hlab" apps names 2>/dev/null)" ]; then
+        if [ -f "$before" ]; then mv -f "$before" "$PATH_BIN/hlab"; warn "the hlab of before is back"; fi
+        die "hlab cannot be built, or does not work"
+    fi
+    rm -f "$before"
     export PATH="$PATH_BIN:$PATH"
-
-    # Smoke-test the newly compiled hlab binary.
-    "$PATH_BIN/hlab" build --list >/dev/null || die "$PATH_BIN/hlab failed smoke check (hlab build --list)"
     ok "installed $PATH_BIN/hlab"
 }
 
@@ -335,17 +394,29 @@ install_known_apps() {
         # shellcheck disable=SC2206
         apps=($CUSTOM_APPS)
     else
-        apps=("${DEFAULT_APPS[@]}")
+        # hlab itself is there already. In a dry run on a new machine there is no hlab to ask.
+        local names
+        names=$("$PATH_BIN/hlab" apps names 2>/dev/null || true)
+        if [ -z "$names" ]; then
+            [ "$DRY_RUN" -eq 1 ] || die "hlab does not say which apps there are"
+            say "[dry-run] build and install all apps that hlab knows"
+            return 0
+        fi
+        # shellcheck disable=SC2206
+        apps=($(printf '%s\n' "$names" | grep -vx hlab))
     fi
 
     local extra_flags=(--install)
-    if [ "$PULL_APPS" -eq 1 ]; then
-        extra_flags+=(--pull)
-    fi
+    if [ "$PULL_APPS" -eq 1 ]; then extra_flags+=(--pull); else extra_flags+=(--no-pull); fi
+    [ "$RESTART" -eq 0 ] || extra_flags+=(--restart)
 
     local passed=()
     local failed=()
     local app
+    # A wrong name is said before an hour of building, not after it.
+    if [ -n "$CUSTOM_APPS" ] && "$PATH_BIN/hlab" apps names >/dev/null 2>&1; then
+        "$PATH_BIN/hlab" apps list "${apps[@]}" >/dev/null || die "not all of these are Blood apps: $CUSTOM_APPS"
+    fi
     for app in "${apps[@]}"; do
         STEP="hlab build $app --install"
         if [ "$DRY_RUN" -eq 1 ]; then
@@ -378,6 +449,26 @@ install_known_apps() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# Step 6: take away the old names
+# ---------------------------------------------------------------------------
+
+clean_old() {
+    STEP="take away old programs and old names in hero_proc"
+    [ "$CLEAN" -eq 1 ] || { say "--no-clean set; old names stay"; return 0; }
+    if [ "$DRY_RUN" -eq 1 ]; then
+        if [ -x "$PATH_BIN/hlab" ] && "$PATH_BIN/hlab" apps names >/dev/null 2>&1; then
+            "$PATH_BIN/hlab" apps clean --dry-run || true
+        else
+            say "[dry-run] $PATH_BIN/hlab apps clean"
+        fi
+        return 0
+    fi
+    # hlab looks at each one: is the new one there, does hero_proc use it, does the old one still run?
+    if "$PATH_BIN/hlab" apps clean; then ok "nothing is left of the old names of what is installed"
+    else warn "some old names stay, for the reasons above. Again later: hlab apps clean"; fi
+}
+
 advise_path() {
     case ":$PATH:" in
         *":$PATH_BIN:"*) ;;
@@ -387,15 +478,22 @@ advise_path() {
 
 main() {
     parse_args "$@"
+    check_folders
     preflight
+    take_lock
     ensure_repo "blood_lib"
+    ensure_repo "poraui"
     ensure_repo "blood_oschema"
     ensure_repo "blood_lab"
     ensure_blood_toolchain
     build_and_install_hlab
-    install_known_apps
+    local code=0
+    install_known_apps || code=1
+    clean_old
     advise_path
+    [ "$code" -eq 0 ] || { DIED=1; STEP="summary"; warn "not all apps are installed, see above"; exit 1; }
     ok "Blood workstation bootstrap complete."
 }
 
-main "$@"
+# Nothing here asks anything, and with `curl | bash` the input is this script.
+main "$@" </dev/null

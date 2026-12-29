@@ -16,7 +16,7 @@ status      = "construction"
 purpose     = ["cli", "daemon"]
 
 [[services.binaries]]
-name        = "blood_lab"
+name        = "hlab"
 server_args = ["--server"]
 
 [[content]]

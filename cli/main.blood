@@ -11,14 +11,16 @@ priv const OWN: str = "
   cd [QUERY]                               best local repo match under $$PATH_CODE
   secrets status | list [PAT] | get K | set K [V] | delete K | exists K | unlock
   skills sync [--dry-run] | list | check | validate | get N | show N | find Q | search-* Q
-  repo list | status | path N | pull [N] | commit [N] -m M | push [N] [-m M] | branch | clone | user | find | info | new | delete
+  repo list | status | path N | pull [N] | commit [N] -m M | push [N|all] [-m M] [--dry-run] | branch | clone | user | find | info | new | delete
   build [NAME...|all] [--list] [--check] [--release] [--no-install] [--no-pull] [--restart] [--no-test]
+  apps list [--json] | names | clean [NAME...] [--dry-run]
+                                           the Blood apps here; clean takes old programs and old names in hero_proc away
   service list | status [N] | start N | stop N | restart N | kill N | logs N [-n L]
   proc alive | status | list
   keep list | set SVC COMMIT [--note TEXT] | clear SVC
   tools infocheck [NAME|.] [--json]
   agent [--claude|--kimi|--agy] [ARGS...]
-  --ui [--debug NAME]                      launch native PoraUI desktop console (blood_lab_app)
+  --ui [--debug NAME]                      launch native PoraUI desktop console (hlab_app)
 "
 
 priv fn about(carried: rpcbin.Carried) -> command_line.About {
@@ -79,6 +81,7 @@ pub fn main() -> u8 {
         if cmd == "skills" { return cmd_skills(args) }
         if cmd == "repo" { return cmd_repo(args) }
         if cmd == "build" { return cmd_build(args) }
+        if cmd == "apps" { return cmd_apps(args) }
         if cmd == "service" || cmd == "services" { return cmd_service(args) }
         if cmd == "proc" { return cmd_proc(args) }
         if cmd == "keep" { return cmd_keep(args) }

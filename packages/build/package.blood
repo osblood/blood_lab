@@ -3,5 +3,6 @@ Package {
     name: "lab_build"
     deps: [
         Dep { name: "lab_core", source: .Path { path: "../core" } },
+        Dep { name: "lab_services", source: .Path { path: "../services" } },
     ]
 }

@@ -32,7 +32,7 @@ priv fn call_proc(paths: lab_core.Paths, domain: str, method: str, params_json: 
     lab_core.unix_jsonrpc(sock, "/api/$domain/rpc", method, params_json) catch {
         lab_core.RpcError { code, text } => {
             if code == -32058 {
-                fail ServicesError { text: "hero_proc does not answer on $sock — start it with `hero_proc --server` or `blood_lab init`" }
+                fail ServicesError { text: "hero_proc does not answer on $sock — start it with `hero_proc --server` or `hlab init`" }
             }
             fail ServicesError { text }
         }

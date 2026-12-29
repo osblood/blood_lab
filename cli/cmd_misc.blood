@@ -1,4 +1,4 @@
-/// CLI handlers for `blood_lab init`, `path`, `cd`, `build`, and `agent`.
+/// CLI handlers for `hlab init`, `path`, `cd`, `build`, and `agent`.
 namespace lab
 
 priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
@@ -13,7 +13,7 @@ priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
         }
     }
     let text = lab_core.render_path_exports(lab_core.paths(), shell) catch {
-        lab_core.CoreError { text } => { std.sys.Stdio.eprintln("blood_lab path: $text"); return 2 }
+        lab_core.CoreError { text } => { std.sys.Stdio.eprintln("hlab path: $text"); return 2 }
     }
     std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { _ => () }
     0
@@ -28,128 +28,14 @@ priv fn cmd_cd(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.St
     let repos = lab_repo.scan_local_repos(p.code)
     match lab_repo.best_cd_match(repos, args[1]) {
         .Some(hit) => { command_line.say(hit.path); 0 },
-        .None => { std.sys.Stdio.eprintln("blood_lab cd: no repo matches '${args[1]}'"); 1 },
+        .None => { std.sys.Stdio.eprintln("hlab cd: no repo matches '${args[1]}'"); 1 },
     }
-}
-
-priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let p = lab_core.paths()
-    let targets: Vec<str> = []
-    let all_apps = false
-    let list_apps = false
-    let opts = lab_build.BuildOptions {}
-    let i: u64 = 1
-    while i < args.len() {
-        let a = args[i]
-        if a == "--check" { opts.check_only = true; opts.install = false }
-        else if a == "--release" { opts.release = true }
-        else if a == "--install" { opts.install = true }
-        else if a == "--no-install" { opts.install = false }
-        else if a == "--restart" { opts.restart = true }
-        else if a == "--no-test" { opts.run_tests = false }
-        else if a == "--pull" { opts.pull = true }
-        else if a == "--no-pull" { opts.pull = false }
-        else if a == "--all" || a == "all" { all_apps = true }
-        else if a == "--list" { list_apps = true }
-        else if !a.starts_with("-") { targets.push(a.clone()) }
-        i += 1
-    }
-
-    if list_apps {
-        command_line.say("Known Blood apps (install dir: ${p.bin}):")
-        for item in lab_build.known_blood_apps() {
-            let names: Vec<str> = []
-            for b in item.binaries { names.push(b.bin_name.clone()) }
-            command_line.say("  ${lab_core.pad_right(item.app, 16)}  ${lab_core.pad_right("${item.org}/${item.repo}", 32)}  -> ${std.text.join(names, ", ")}")
-        }
-        return 0
-    }
-
-    if all_apps {
-        let apps = lab_build.known_blood_apps()
-        let failed: u64 = 0
-        for item in apps {
-            let (dir, prep) = lab_build.ensure_blood_app_repo(p.code, item.clone(), opts.pull) catch {
-                lab_build.BuildError { text } => {
-                    std.sys.Stdio.eprintln("✗ ${item.app}: $text")
-                    failed += 1
-                    continue
-                }
-            }
-            for l in prep { command_line.say(l) }
-            let lines = lab_build.build_repo_for_app(dir, opts, p.bin, item.extra_make_targets, item.binaries) catch {
-                lab_build.BuildError { text } => {
-                    std.sys.Stdio.eprintln("✗ ${item.app}: $text")
-                    failed += 1
-                    continue
-                }
-            }
-            for l in lines { command_line.say(l) }
-        }
-        return if failed == 0 { 0 } else { 1 }
-    }
-
-    if targets.is_empty() { targets.push(".") }
-
-    let failed: u64 = 0
-    for target in targets {
-        let extras: Vec<str> = []
-        let bins: Vec<lab_build.BinaryInstall> = []
-        let dir = if target == "." || target.starts_with("/") {
-            target.clone()
-        } else if lab_build.resolve_blood_app(target) is .Some(app) {
-            extras = app.extra_make_targets.clone()
-            bins = app.binaries.clone()
-            let (d, prep) = lab_build.ensure_blood_app_repo(p.code, app, opts.pull) catch {
-                lab_build.BuildError { text } => {
-                    std.sys.Stdio.eprintln("hlab build: $text")
-                    failed += 1
-                    continue
-                }
-            }
-            for l in prep { command_line.say(l) }
-            d
-        } else {
-            let repos = lab_repo.scan_local_repos(p.code)
-            let hit = lab_repo.resolve_unique(repos, target) catch {
-                lab_repo.RepoError { text } => {
-                    std.sys.Stdio.eprintln("hlab build: $text")
-                    failed += 1
-                    continue
-                }
-            }
-            if lab_build.resolve_blood_app(hit.name) is .Some(app) {
-                extras = app.extra_make_targets.clone()
-                bins = app.binaries.clone()
-                let (d, prep) = lab_build.ensure_blood_app_repo(p.code, app, opts.pull) catch {
-                    lab_build.BuildError { text } => {
-                        std.sys.Stdio.eprintln("hlab build: $text")
-                        failed += 1
-                        continue
-                    }
-                }
-                for l in prep { command_line.say(l) }
-                d
-            } else {
-                hit.path
-            }
-        }
-        let lines = lab_build.build_repo_for_app(dir, opts, p.bin, extras, bins) catch {
-            lab_build.BuildError { text } => {
-                std.sys.Stdio.eprintln("hlab build: $text")
-                failed += 1
-                continue
-            }
-        }
-        for l in lines { command_line.say(l) }
-    }
-    if failed == 0 { 0 } else { 1 }
 }
 
 priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
     let p = lab_core.paths()
     let dry = args.contains("--dry-run")
-    command_line.say("blood_lab init (${if dry { "dry-run" } else { "apply" }}):")
+    command_line.say("hlab init (${if dry { "dry-run" } else { "apply" }}):")
 
     for d in [p.root.clone(), p.code.clone(), p.build.clone(), p.var.clone(), p.sockets.clone(), p.bin.clone(), p.cfg.clone()] {
         if !dry { std.sys.Fs.make_dir_all(d) catch { _ => () } }
@@ -178,6 +64,8 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     } else {
         command_line.say("  skills:     skipped (clone hero_skills first)")
     }
+    // What is installed, and what is left of before.
+    for a in lab_build.known_blood_apps() { let _ = cleaned(p, a, dry) }
     0
 }
 
@@ -196,20 +84,18 @@ priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio }
         stdout: .Inherit,
         stderr: .Inherit,
         ..std.sys.command(prog)
-    }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("blood_lab agent: cannot launch $prog ($kind)"); return 1 } }
+    }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("hlab agent: cannot launch $prog ($kind)"); return 1 } }
     match out.status { .Code(c) => c, _ => 1 }
 }
 
 priv fn cmd_ui(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let p = lab_core.paths()
     let app = "${p.bin}/hlab_app"
-    let legacy = "${p.bin}/blood_lab_app"
     let local = "${p.code}/blood_lab/target/hlab_app"
     let bin = if std.sys.Fs.exists(app) catch { _ => false } { app }
-        else if std.sys.Fs.exists(legacy) catch { _ => false } { legacy }
         else if std.sys.Fs.exists(local) catch { _ => false } { local }
         else {
-            std.sys.Stdio.eprintln("hlab --ui: hlab_app not built yet — run `make app` or `make install-app` in blood_lab")
+            std.sys.Stdio.eprintln("hlab --ui: hlab_app not built yet — run hlab build hlab")
             return 1
         }
     let pass: Vec<str> = []
@@ -219,6 +105,6 @@ priv fn cmd_ui(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         stdout: .Inherit,
         stderr: .Inherit,
         ..std.sys.command(bin)
-    }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("blood_lab --ui: cannot start $bin ($kind)"); return 1 } }
+    }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("hlab --ui: cannot start $bin ($kind)"); return 1 } }
     match out.status { .Code(c) => c, _ => 1 }
 }

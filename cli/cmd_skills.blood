@@ -1,15 +1,15 @@
-/// CLI handler for `blood_lab skills ...` (multi-repo hero_skills + blood_skills).
+/// CLI handler for `hlab skills ...` (multi-repo hero_skills + blood_skills).
 namespace lab
 
 priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if args.len() < 2 {
-        std.sys.Stdio.eprintln("usage: blood_lab skills <sync|list|check|validate|get|find|show|search-tag|search-tech|search-purpose>")
+        std.sys.Stdio.eprintln("usage: hlab skills <sync|list|check|validate|get|find|show|search-tag|search-tech|search-purpose>")
         return 2
     }
     let p = lab_core.paths()
     let home = std.sys.Env.var("HOME") ?? "/tmp"
     let roots = lab_skills.active_roots(p.code) catch {
-        lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("blood_lab skills: $text"); return 1 }
+        lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("hlab skills: $text"); return 1 }
     }
     let sub = args[1]
     let as_json = args.contains("--json")
@@ -20,7 +20,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         let blood_head = lab_repo.head_sha("${p.code}/blood_skills")
         let stamp = lab_skills.combine_stamp(hero_head, if blood_head.is_empty() { .None } else { .Some(blood_head) })
         let rep = lab_skills.sync_to_home(roots, home, stamp, lab_skills.SyncOptions { dry_run: dry }) catch {
-            lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("blood_lab skills sync: $text"); return 1 }
+            lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("hlab skills sync: $text"); return 1 }
         }
         if as_json {
             command_line.say(std.json.encode(rep))
@@ -84,7 +84,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
     }
 
     if args.len() < 3 {
-        std.sys.Stdio.eprintln("blood_lab skills $sub: missing argument")
+        std.sys.Stdio.eprintln("hlab skills $sub: missing argument")
         return 2
     }
     let arg = args[2]

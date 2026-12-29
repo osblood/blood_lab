@@ -31,7 +31,7 @@ priv fn cmp_str(a: str, b: str) -> Ordering {
     if a < b { .Less } else if a > b { .Greater } else { .Equal }
 }
 
-/// Rank a fuzzy query against local repo names for `blood_lab cd`:
+/// Rank a fuzzy query against local repo names for `hlab cd`:
 /// exact basename > prefix match > substring match; shortest name breaks ties.
 pub fn best_cd_match(repos: [LocalRepo], query: str) -> Option<LocalRepo> {
     let q = to_lower(query)
@@ -82,7 +82,10 @@ pub fn LocalRepo.duplicate(r: LocalRepo) -> LocalRepo {
 }
 
 /// Run a git command in `dir` and return trimmed stdout.
-pub fn run_git(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { RepoError } {
+pub fn run_git(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { RepoError } { run_git_raw(dir, args)?.trim().clone() }
+
+/// The same, as git wrote it: in `status --porcelain` a space at the begin says something.
+pub fn run_git_raw(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { RepoError } {
     let full_args: Vec<str> = ["-C", dir.clone()]
     for a in args { full_args.push(a.clone()) }
     let out = std.sys.Process.run_status(std.sys.Command {
@@ -94,7 +97,7 @@ pub fn run_git(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails 
         let err = "${out.stderr}${out.stdout}".trim().clone()
         fail RepoError { text: "git failed in $dir: $err" }
     }
-    out.stdout.trim().clone()
+    out.stdout.clone()
 }
 
 /// Populate `branch` and `dirty` on a `LocalRepo`.

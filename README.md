@@ -20,12 +20,13 @@ curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scri
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash -s -- --apps "hnav hoffice hbiz"
 ```
 
+It can be run again at any time. At the end it takes away what is left of old names: programs such as `blood_whiteboard`, and their entries in hero_proc. An old program only goes when the new one is there and hero_proc uses it; data stays. `--no-clean` leaves them, `--restart` lets the services use the new programs, `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge.
+
 ## Build & Install from a Local Checkout
 
 ```bash
 make check          # libs, oschema gen-check, blood check, unit + PoraUI Harness tests
-make install        # builds & installs ~/hero/bin/hlab
-make install-app    # builds & installs ~/hero/bin/hlab_app (used by hlab --ui)
+make install        # builds & installs ~/hero/bin/hlab and hlab_app (used by hlab --ui)
 ```
 
 ## Command Surface
@@ -38,8 +39,10 @@ make install-app    # builds & installs ~/hero/bin/hlab_app (used by hlab --ui)
 | `hlab secrets <status\|list\|get\|set\|delete\|exists\|unlock>` | Manage encrypted Hero secrets directly over `hero_router` `rpc.sock` |
 | `hlab skills <sync\|check\|validate\|list\|get\|show\|find\|search-*>` | Multi-repo skills engine across `hero_skills` + `blood_skills` (Claude + AGY) |
 | `hlab repo <list\|status\|path\|pull\|commit\|push\|branch\|clone\|user\|find\|info\|new\|delete>` | Local git workflow (safe protected-branch policy) + pure-Blood TLS 1.3 Forgejo REST client |
-| `hlab build [NAME...\|all] [--list\|--check\|--release\|--install\|--restart\|--pull]` | Native Blood build orchestrator (resolves `hnav`, `hoffice`, `hbiz`, `hboard`, `hchat`, etc.) |
-| `hlab service <list\|status\|start\|stop\|restart\|kill\|logs>` | Supervise Hero services directly over `hero_proc` `rpc.sock` |
+| `hlab build [NAME...\|all] [--list\|--check\|--release\|--no-install\|--restart\|--no-pull]` | Native Blood build orchestrator (resolves `hnav`, `hoffice`, `hbiz`, `hboard`, `hchat`, etc.) |
+| `hlab apps <list\|names\|clean> [--dry-run]` | The Blood apps here: programs, state of the service, and what is left of old names. `clean` takes that away |
+| `hlab repo push all -m MSG [--dry-run]` | Push every Blood repo that has something to push, `blood_lib` first. It stops at conflicts, secrets, or new commits on the Forge |
+| `hlab service <list\|status\|start\|stop\|restart\|kill\|logs>` | Supervise Hero services over `hero_proc`; `hboard` is enough for `hboard_server` |
 | `hlab proc <alive\|status\|list>` | Inspect `hero_proc` supervisor health and counts |
 | `hlab keep <list\|set\|clear>` | Pin service commits in `$PATH_VAR/lab/keeps.toml` |
 | `hlab tools infocheck [NAME\|.] [--json]` | Audit Hero / Blood repository contracts (`hero_repo.toml`, `workspace.blood`, `services/`) |

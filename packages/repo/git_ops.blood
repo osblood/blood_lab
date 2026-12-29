@@ -70,33 +70,79 @@ pub fn commit_repo(dir: str, message: str) -> bool needs { std.sys.Process } fai
     true
 }
 
-/// Safe push: check protected branch policy, commit if `-m` given and dirty, pull --rebase, push.
-pub fn push_repo(dir: str, opts: PushOptions) -> PushReport needs { std.sys.Process } fails { RepoError } {
-    let branch = if !opts.branch.is_empty() { opts.branch.clone() } else { run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])? }
-    let has_dev = has_development_branch(dir)
-    check_push_allowed(branch, has_dev, opts)?
-
-    let committed = false
-    let st = run_git(dir, ["status", "--porcelain"])?
-    if !st.is_empty() {
-        if opts.message.trim().is_empty() {
-            fail RepoError { text: "$dir has uncommitted changes — pass -m <message> to commit before push" }
-        }
-        committed = commit_repo(dir, opts.message)?
+/// Why this checkout can not be committed as it is, or nothing.
+priv fn trouble_in(dir: str) -> str needs { std.sys.Process, std.sys.Fs } fails { RepoError } {
+    if !run_git(dir, ["ls-files", "--unmerged"])?.is_empty() { return "it has conflicts that are not solved" }
+    for f in ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "rebase-merge", "rebase-apply"] {
+        let at = run_git(dir, ["rev-parse", "--git-path", f.clone()])?
+        if std.sys.Fs.exists(if at.starts_with("/") { at } else { "$dir/$at" }) ?? false { return "a merge or rebase is not finished ($f)" }
     }
+    ""
+}
 
-    let _ = run_git(dir, ["fetch", "origin", branch.clone()]) catch { _ => "" }
-    let _ = run_git(dir, ["merge", "--ff-only", "origin/$branch"]) catch { _ => "" }
+/// Files that must never be in Git, of what is new or changed.
+pub fn secret_files(status: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for l in status.lines() {
+        if l.len() < 4 || l.starts_with("D") || l.starts_with(" D") { continue }
+        let path = l[3..l.len()].trim()
+        let parts = path.split("/")
+        let name = parts[parts.len() - 1].replace("\"", "")
+        if name == ".env" || (name.starts_with(".env.") && !name.ends_with(".example")) || name.ends_with(".pem") || name.ends_with(".key") || name == "credentials.json" || name.starts_with("id_ed25519") || name.starts_with("id_rsa") { found.push(path.clone()) }
+    }
+    found
+}
+
+/// How many commits `a` has that `b` has not.
+priv fn ahead(dir: str, a: str, b: str) -> u64 needs { std.sys.Process } fails { RepoError } {
+    std.num.parse_u64(run_git(dir, ["rev-list", "--count", "$b..$a"])?) catch { _ => fail RepoError { text: "cannot compare $a and $b in $dir" } }
+}
+
+/// Commits all, pushes, and looks whether it arrived. It stops at the first thing that is not sure, and never forces.
+/// `dry`: only says what it would do.
+pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { std.sys.Process, std.sys.Fs } fails { RepoError } {
+    let branch = run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?
+    if branch == "HEAD" { fail RepoError { text: "$dir is on no branch" } }
+    if opts.branch != "" && opts.branch != branch { fail RepoError { text: "$dir is on branch $branch, not ${opts.branch}" } }
+    check_push_allowed(branch, has_development_branch(dir), opts)?
+    let why = trouble_in(dir)?
+    if why != "" { fail RepoError { text: "$dir: $why" } }
+    // Without this it is not known whether somebody else pushed.
+    let _ = run_git(dir, ["fetch", "origin"])?
+    let there = "origin/$branch"
+    let is_new = run_git(dir, ["branch", "-r", "--list", there.clone()])?.is_empty()
+    let status = run_git_raw(dir, ["status", "--porcelain", "-uall"])?
+    let dirty = !status.trim().is_empty()
+    if !dirty && !is_new && ahead(dir, "HEAD", there)? == 0 {
+        return PushReport { repo: dir.clone(), branch, committed: false, pushed: false, head: head_sha(dir), summary: "nothing to push" }
+    }
+    let secrets = secret_files(status)
+    if !secrets.is_empty() { fail RepoError { text: "$dir would push secrets: ${std.text.join(secrets, ", ")}" } }
+    if dirty && opts.message.trim().is_empty() { fail RepoError { text: "$dir has uncommitted changes — pass -m <message> to commit before push" } }
+    if dry {
+        let files = status.trim().lines().len()
+        return PushReport { repo: dir.clone(), branch, committed: false, pushed: false, head: head_sha(dir), summary: "would push: $files changed file(s), ${if is_new { "a new branch" } else { "${ahead(dir, "HEAD", there)?} commit(s), ${ahead(dir, there, "HEAD")?} behind" }}" }
+    }
+    // Which commit of blood_lib it was made with. That one must be pushed.
+    if std.sys.Fs.exists("$dir/lib.rev") ?? false { pin_libs(dir)? }
+    let committed = commit_repo(dir, opts.message)?
+    if !is_new && ahead(dir, there, "HEAD")? > 0 {
+        let _ = run_git(dir, ["merge", "--no-edit", there.clone()]) catch { RepoError { text } => {
+            let _ = run_git(dir, ["merge", "--abort"]) catch { _ => "" }
+            fail RepoError { text: "$there has other changes in the same places. Your work is committed here, not pushed. Merge it by hand: $text" }
+        } }
+        fail RepoError { text: "$there had new commits: they are merged in here, not pushed. Build and test, then push again" }
+    }
     let _ = run_git(dir, ["push", "-u", "origin", branch.clone()])?
     let sha = head_sha(dir)
-    PushReport {
-        repo: dir.clone(),
-        branch: branch.clone(),
-        committed,
-        pushed: true,
-        head: sha.clone(),
-        summary: "pushed $branch ($sha)",
-    }
+    let arrived = run_git(dir, ["ls-remote", "origin", "refs/heads/$branch"])?
+    if sha == "" || !arrived.starts_with(sha) { fail RepoError { text: "pushed $dir, but the Forge has another commit on $branch: $arrived" } }
+    PushReport { repo: dir.clone(), branch: branch.clone(), committed, pushed: true, head: sha.clone(), summary: "pushed $branch ($sha)" }
+}
+
+priv fn pin_libs(dir: str) needs { std.sys.Process } fails { RepoError } {
+    let out = std.sys.Process.run_status(std.sys.Command { args: ["--no-print-directory", "-C", dir.clone(), "libs", "libs-pin"], timeout_ns: 600_000_000_000, ..std.sys.command("make") }) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run make: $kind" } }
+    if !(out.status is .Code(0)) { fail RepoError { text: "the libraries of $dir cannot be pinned: ${"${out.stdout}${out.stderr}".trim()}" } }
 }
 
 /// Clone a Forgejo repo (`org/name` or full URL) into `$code_root/<name>`.
