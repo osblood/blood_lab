@@ -10,7 +10,7 @@ tags        = ["core", "tool"]
 [[programs]]
 name = "blood_lab"
 kind = "daemon"
-dir  = "cli"
+dir  = "server"
 line = "The CLI and RPC server (--server)."
 
 [run]

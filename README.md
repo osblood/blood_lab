@@ -1,6 +1,6 @@
 # blood_lab (`hlab`)
 
-`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.26`**, including a single-binary CLI, a 4-domain `rpc_bin.sock` server (`--server`), and a native GPU desktop console built with **PoraUI (`poraui.*`)** (`--ui`).
+`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.26`**, including a single-binary CLI, a 4-domain `rpc_bin.sock` server (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
 
 ## Quick Install (One-Liner)
 
@@ -26,7 +26,7 @@ It can be run again at any time. At the end it takes away what is left of old na
 
 ```bash
 make check          # libs, oschema gen-check, blood check, unit + PoraUI Harness tests
-make install        # builds & installs ~/hero/bin/hlab and hlab_app (used by hlab --ui)
+make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 ```
 
 ## Command Surface
@@ -42,13 +42,13 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_app (used by hl
 | `hlab build [NAME...\|all] [--list\|--check\|--release\|--no-install\|--restart\|--no-pull]` | Native Blood build orchestrator (resolves `hnav`, `hoffice`, `hbiz`, `hboard`, `hchat`, etc.) |
 | `hlab apps <list\|names\|clean> [--dry-run]` | The Blood apps here: programs, state of the service, and what is left of old names. `clean` takes that away |
 | `hlab repo push all -m MSG [--dry-run]` | Push every Blood repo that has something to push, `blood_lib` first. It stops at conflicts, secrets, or new commits on the Forge |
-| `hlab service <list\|status\|start\|stop\|restart\|kill\|logs>` | Supervise Hero services over `hero_proc`; `hboard` is enough for `hboard_server` |
+| `hlab service <list\|status\|start\|stop\|restart\|kill\|logs>` | Supervise Hero services over `hero_proc`; by the name of the program, such as `hboard` |
 | `hlab proc <alive\|status\|list>` | Inspect `hero_proc` supervisor health and counts |
 | `hlab keep <list\|set\|clear>` | Pin service commits in `$PATH_VAR/lab/keeps.toml` |
 | `hlab tools infocheck [NAME\|.] [--json]` | Audit Hero / Blood repository contracts (`hero_repo.toml`, `workspace.blood`, `services/`) |
 | `hlab agent [--claude\|--kimi\|--agy] [ARGS...]` | Thin launcher for AI coding CLIs |
 | `hlab --server` / `--start` / `--status` / `--meta` | Standard Hero one-binary RPC daemon (`system`, `skills`, `repo`, `services` domains) |
-| `hlab --ui` | Launch the native PoraUI (`hlab_app`) desktop console |
+| `hlab_ui` | Open the native PoraUI window (never starts the server) |
 
 ## Specification Ebook
 

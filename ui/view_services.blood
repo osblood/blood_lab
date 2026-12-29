@@ -1,0 +1,101 @@
+/// The Services tab: hero_proc's services, their lifecycle, logs, and the pins of keeps.toml.
+namespace lab_ui
+
+/// One service in the list: its state, a button that selects it, and its lifecycle actions.
+priv fn service_row(mut v: ui.View<Msg>, i: u64, svc: lab.services.ServiceItem, t: poraui.theme.Theme) {
+    v.row("svc_$i", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+        v.row("left", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            poraui.chip(mut v, "st", svc.state, t, poraui.Chip { color: status_color(svc.state.clone()), size: .Sm })
+            poraui.button(mut v, "sel", svc.name.clone(), t, poraui.Button { variant: .Ghost, size: .Sm }, Msg.SelectService { name: svc.name.clone() })
+            if svc.restarts > 0 {
+                poraui.text(mut v, "rst", "restarts: ${svc.restarts}", t, poraui.Text { muted: true, size: t.font_xs })
+            }
+        }
+        v.row("btns", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+            if svc.state == "running" {
+                poraui.button(mut v, "restart", "Restart", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.ServiceCtl { name: svc.name.clone(), action: "restart" } })
+                poraui.button(mut v, "stop", "Stop", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.ServiceCtl { name: svc.name.clone(), action: "stop" } })
+            } else {
+                poraui.button(mut v, "start", "Start", t, poraui.Button { variant: .Primary, size: .Sm }, Msg.Do { op: Op.ServiceCtl { name: svc.name.clone(), action: "start" } })
+            }
+            if svc.state == "running" {
+                poraui.button(mut v, "kill", "Kill", t, poraui.Button { variant: .DangerSoft, size: .Sm }, Msg.Ask { what: Confirm.KillService { name: svc.name.clone() } })
+            }
+        }
+    }
+}
+
+/// The selected service: its status, its log, and the pin of a commit in keeps.toml.
+priv fn service_detail(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let name = s.selected_service.clone()
+    if name.is_empty() {
+        poraui.text(mut v, "pick", "Choose a service on the left to see its status, log and pin.", t, poraui.Text { muted: true, width: .Fill })
+    } else {
+        if (s.service_named(name)) is .Some(svc) {
+            detail_line(mut v, "d_state", "State", "${svc.state}, exit code ${svc.exit_code}, restarts ${svc.restarts}", t)
+            if !svc.error.is_empty() { detail_line(mut v, "d_err", "Error", svc.error, t) }
+        }
+        v.row("log_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            poraui.button(
+                mut v,
+                "logs",
+                "Load last 200 log lines",
+                t,
+                poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.FileText) },
+                Msg.Do { op: Op.ServiceLogs { name: name.clone(), lines: 200 } },
+            )
+        }
+        if s.logs_service == name { mono_box(mut v, "logs_box", s.logs, 260.0, t) }
+
+        poraui.separator(mut v, "sep", .Horizontal, t)
+        poraui.card_title(mut v, "Pin ${name} to a commit (keeps.toml)", t)
+        poraui.input(mut v, "keep_commit_in", "Commit or tag", s.keep_commit.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "keep_commit", text } })
+        poraui.input(mut v, "keep_note_in", "Note (optional)", s.keep_note.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "keep_note", text } })
+        let pin = Op.KeepSet { service: name.clone(), commit: s.keep_commit.clone(), note: s.keep_note.clone() }
+        let pin_ok = s.problem_of(pin).is_empty()
+        poraui.button(mut v, "pin", "Pin", t, poraui.Button { variant: .Primary, size: .Sm, disabled: !pin_ok }, Msg.Do { op: pin })
+    }
+
+    poraui.separator(mut v, "sep2", .Horizontal, t)
+    poraui.card_title(mut v, "Pins (${s.keeps.len()})", t)
+    if s.keeps.is_empty() { poraui.text(mut v, "no_keeps", "No service is pinned.", t, poraui.Text { muted: true, size: t.font_xs }) }
+    for i in 0..s.keeps.len() {
+        let k = s.keeps[i].clone()
+        v.row("keep_$i", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+            v.col("kt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                poraui.text(mut v, "k_name", "${k.r#service} @ ${k.commit}", t, poraui.Text { face: ui.FACE_MEDIUM, width: .Fill })
+                if !k.note.is_empty() { poraui.text(mut v, "k_note", k.note.clone(), t, poraui.Text { muted: true, size: t.font_xs, width: .Fill }) }
+            }
+            poraui.button(mut v, "clear", "Clear", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.KeepClear { service: k.r#service.clone() } })
+        }
+    }
+}
+
+pub fn draw_services(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let sum = Model.summary(s)
+    v.col("services_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.row("kpis", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            stat_tile(mut v, "kpi_running", Tile { title: "Running", value: "${sum.running}", sub: "of ${sum.total} services" }, .Success, t)
+            stat_tile(mut v, "kpi_stopped", Tile { title: "Stopped", value: "${sum.stopped}", sub: "inactive units" }, .Default, t)
+            stat_tile(mut v, "kpi_failed", Tile { title: "Failed", value: "${sum.failed}", sub: "needs attention" }, if sum.failed > 0 { .Danger } else { .Success }, t)
+            stat_tile(mut v, "kpi_keeps", Tile { title: "Pinned", value: "${s.keeps.len()}", sub: "keeps.toml entries" }, .Accent, t)
+        }
+        v.row("svc_body", ui.Box { w: .Fill, gap: 12.0, align: .Start }) { mut v =>
+            poraui.card(mut v, "svc_list", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                poraui.card_title(mut v, "Supervised services (${s.services.len()})", t)
+                v.scroll("svc_scroll", ui.Box { w: .Fill, h: .Fixed(520.0) }) { mut v =>
+                    v.col("svc_rows", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                        for i in 0..s.services.len() {
+                            service_row(mut v, i, s.services[i].clone(), t)
+                        }
+                    }
+                }
+            }
+            poraui.card(mut v, "svc_detail", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                service_detail(s.clone(), mut v)
+            }
+        }
+    }
+}

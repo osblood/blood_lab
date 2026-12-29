@@ -1,0 +1,56 @@
+/// Live RPC implementation of `blood_lab.build.BuildApi`: native Blood builds of the Hero apps.
+/// A build runs as `hlab build` in its own process, so the server needs no environment access.
+namespace lab.build
+
+priv fn build_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
+
+priv fn flags_of(req: BuildRequest) -> Vec<str> {
+    let f: Vec<str> = ["build"]
+    if req.release { f.push("--release") }
+    if req.check_only { f.push("--check") }
+    else if req.install { f.push("--install") }
+    if req.restart { f.push("--restart") }
+    if !req.run_tests { f.push("--no-test") }
+    if req.pull { f.push("--pull") }
+    f
+}
+
+pub layer BuildApi.Live(paths: lab_core.Paths): BuildApi needs { std.sys.Process } {
+    fn build_list() -> std.Vec<BuildTarget> fails { rpcbin.Fault } {
+        let out: std.Vec<BuildTarget> = []
+        for a in lab_build.known_blood_apps() {
+            out.push(BuildTarget { app: a.app.clone(), repo: a.repo.clone(), service: a.service.clone(), server: a.server.clone(), binaries: a.binaries.clone() })
+        }
+        out
+    }
+
+    fn build_run(req: BuildRequest) -> BuildResult fails { rpcbin.Fault } {
+        let names: Vec<str> = []
+        if req.names.is_empty() {
+            for a in lab_build.known_blood_apps() { names.push(a.app.clone()) }
+        } else {
+            for n in req.names {
+                if lab_build.resolve_blood_app(n) is .Some(a) { names.push(a.app.clone()) }
+                else { return fail build_fault("there is no Blood app `$n`") }
+            }
+        }
+        let lines: std.Vec<BuildLine> = []
+        let all_ok = true
+        for n in names {
+            let args = flags_of(req.clone())
+            args.push(n.clone())
+            let out = std.sys.Process.run_status(std.sys.Command {
+                args,
+                timeout_ns: 3_600_000_000_000,
+                ..std.sys.command("${paths.bin}/hlab")
+            }) catch { std.sys.IoError { kind, .. } => fail build_fault("cannot run hlab build: $kind") }
+            let ok = out.status is .Code(0)
+            if !ok { all_ok = false }
+            let text = "${out.stdout}${out.stderr}".trim().clone()
+            let bins: std.Vec<str> = []
+            if lab_build.resolve_blood_app(n) is .Some(a) { bins = a.binaries.clone() }
+            lines.push(BuildLine { app: n.clone(), ok, message: text, binaries: bins })
+        }
+        BuildResult { lines, ok: all_ok }
+    }
+}

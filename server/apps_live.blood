@@ -1,0 +1,46 @@
+/// Live RPC implementation of `blood_lab.apps.AppsApi`: the Blood apps installed here.
+namespace lab.apps
+
+priv fn app_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
+
+pub layer AppsApi.Live(paths: lab_core.Paths): AppsApi needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
+    fn apps_list() -> std.Vec<AppItem> fails { rpcbin.Fault } {
+        provide { std.sys.Unix.Live } {
+            let names = lab_services.service_names(paths) catch { lab_services.ServicesError { text } => fail app_fault(text) }
+            let out: std.Vec<AppItem> = []
+            for a in lab_build.known_blood_apps() {
+                let s = lab_build.state_of(paths.clone(), a, names.clone())
+                out.push(AppItem {
+                    app: s.app.clone(),
+                    repo: s.repo.clone(),
+                    service: s.service.clone(),
+                    server: s.server.clone(),
+                    state: s.state.clone(),
+                    installed: s.installed.clone(),
+                    missing: s.missing.clone(),
+                    old_programs: s.old_programs.clone(),
+                })
+            }
+            out
+        }
+    }
+
+    fn apps_clean(req: CleanRequest) -> std.Vec<CleanLine> fails { rpcbin.Fault } {
+        provide { std.sys.Unix.Live } {
+            let picked: std.Vec<lab_build.BloodApp> = []
+            if req.names.is_empty() { picked = lab_build.known_blood_apps() }
+            else {
+                for n in req.names {
+                    if lab_build.resolve_blood_app(n) is .Some(a) { picked.push(a) }
+                    else { return fail app_fault("there is no Blood app `$n`") }
+                }
+            }
+            let out: std.Vec<CleanLine> = []
+            for a in picked {
+                let r = lab_build.clean_app(paths.clone(), a, req.dry)
+                out.push(CleanLine { app: a.app.clone(), lines: r.lines.clone(), problems: r.problems.clone() })
+            }
+            out
+        }
+    }
+}

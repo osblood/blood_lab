@@ -1,4 +1,4 @@
-/// The one binary of blood_lab: CLI + --server RPC daemon.
+/// The one binary of blood_lab, `hlab`: CLI + --server RPC daemon. No window code.
 Package {
     name: "lab"
     entry: "lab.main"

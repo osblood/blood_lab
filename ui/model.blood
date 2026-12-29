@@ -1,0 +1,474 @@
+/// Pure state and message model for the `hlab_ui` window. Every fact comes from `hlab` over RPC
+/// (its typed clients `lab.system`, `lab.services`, `lab.repo`, `lab.skills`, `lab.secrets`,
+/// `lab.build`, `lab.apps` and `lab.tools`). Nothing here touches the disk or the network.
+namespace lab_ui
+
+pub const NOT_RUNNING: str = "hlab is not running. `hlab --start` registers it with hero_proc and starts it."
+
+/// The tabs, in the order of the tab strip: one per domain `hlab` exposes.
+pub const TAB_SERVICES: u64 = 0
+pub const TAB_REPOS: u64 = 1
+pub const TAB_SKILLS: u64 = 2
+pub const TAB_SECRETS: u64 = 3
+pub const TAB_BUILD: u64 = 4
+pub const TAB_APPS: u64 = 5
+pub const TAB_TOOLS: u64 = 6
+pub const TAB_SYSTEM: u64 = 7
+
+/// One RPC call the window asks `hlab` to make. The live step makes it, then reads the state again.
+pub enum Op {
+    /// Reads the state again; the step does it after every call.
+    Refresh
+    ServiceCtl { name: str, action: str }
+    ServiceKill { name: str }
+    ServiceLogs { name: str, lines: u64 }
+    KeepSet { service: str, commit: str, note: str }
+    KeepClear { service: str }
+    RepoBranches { name: str }
+    RepoPull { name: str }
+    RepoCommit { name: str, message: str }
+    RepoPush { name: str }
+    SkillsFind { query: str }
+    SkillsSync { dry_run: bool }
+    SecretReveal { key: str }
+    SecretSet { key: str, value: str, description: str, tags: Vec<str> }
+    SecretDelete { key: str }
+    SecretUnlockCode
+    BuildRun { req: lab.build.BuildRequest }
+    AppsClean { dry: bool }
+    ToolsInfocheck { dir: str }
+    PathExports { shell: str }
+    CdTarget { query: str }
+}
+
+/// A destructive action, asked for and then confirmed in a dialog before any call is made.
+pub enum Confirm {
+    KillService { name: str }
+    DeleteSecret { key: str }
+    CleanApps
+    PushRepo { name: str }
+}
+
+pub enum Msg {
+    SelectTab { nav: poraui.Navigation }
+    ToggleTheme
+    RefreshAll
+    DismissNotice
+    /// A text field, named by its key (`field`), changed to `text`.
+    SetField { field: str, text: str }
+    SelectService { name: str }
+    SelectRepo { name: str }
+    ToggleApp { name: str }
+    ToggleFlag { key: str }
+    HideRevealed
+    /// Asks for an action; the dialog confirms or cancels it.
+    Ask { what: Confirm }
+    ConfirmYes
+    ConfirmNo
+    /// Queues one call. Refused with a notice when its input is not complete.
+    Do { op: Op }
+}
+
+pub struct Notice {
+    pub title: str
+    pub detail: str = ""
+    pub color: poraui.core.Color = .Accent
+}
+
+@derive(Copy)
+pub struct Summary {
+    pub total: u64 = 0
+    pub running: u64 = 0
+    pub stopped: u64 = 0
+    pub failed: u64 = 0
+}
+
+pub struct Model {
+    pub theme: poraui.theme.Theme
+    pub dark: bool = true
+    pub tab: u64 = 0
+    /// True while `hlab` answers. When it does not, `offline` says how to start it.
+    pub online: bool = false
+    pub offline: str = ""
+    /// The session with `hlab` at the router, as bytes; empty until it is opened.
+    pub session: Vec<u8> = []
+    /// The router, which opens the session. Resolved once, when the window starts.
+    pub router: rpcbin.Peer
+    /// The socket of `hlab` at the router, resolved once with the router.
+    pub socket: str = ""
+    pub info: lab.system.LabInfo = lab.system.LabInfo {}
+    pub paths: lab.system.LabPaths = lab.system.LabPaths {}
+    /// System: the shell lines of the Hero paths, and the answer of the repo finder.
+    pub shell: str = "zsh"
+    pub path_exports_text: str = ""
+    pub cd_query: str = ""
+    pub cd_result: str = ""
+
+    // Services
+    pub proc: lab.services.ProcStatus = lab.services.ProcStatus {}
+    pub services: Vec<lab.services.ServiceItem> = []
+    pub keeps: Vec<lab.services.KeepItem> = []
+    pub selected_service: str = ""
+    pub logs: str = ""
+    pub logs_service: str = ""
+    pub keep_commit: str = ""
+    pub keep_note: str = ""
+
+    // Repos
+    pub repos: Vec<lab.repo.RepoItem> = []
+    pub repo_query: str = ""
+    pub selected_repo: str = ""
+    pub branches: Vec<str> = []
+    pub commit_message: str = ""
+
+    // Skills
+    pub skills: Vec<lab.skills.SkillItem> = []
+    pub skill_issues: Vec<str> = []
+    pub skill_query: str = ""
+    /// The answer of the last `skills_find`, shown in place of the list while `skill_searched`.
+    pub skill_hits: Vec<lab.skills.SkillItem> = []
+    pub skill_searched: bool = false
+
+    // Secrets: values are never in this list; one value is shown only after it is asked for.
+    pub secret_status: lab.secrets.SecretStatus = lab.secrets.SecretStatus {}
+    pub secrets: Vec<lab.secrets.SecretKey> = []
+    pub secret_query: str = ""
+    pub secret_key: str = ""
+    pub secret_value: str = ""
+    pub secret_description: str = ""
+    pub secret_tags: str = ""
+    pub revealed_key: str = ""
+    pub revealed_value: str = ""
+    pub unlock_code: str = ""
+
+    // Build: the apps to build (empty = all) and the flags of `lab_build`.
+    pub build_targets: Vec<lab.build.BuildTarget> = []
+    pub build_apps: Vec<str> = []
+    pub build_flags: Vec<str> = ["install", "restart"]
+    pub build_lines: Vec<lab.build.BuildLine> = []
+    pub build_ran: bool = false
+    pub build_ok: bool = false
+
+    // Apps
+    pub apps: Vec<lab.apps.AppItem> = []
+    pub clean_lines: Vec<lab.apps.CleanLine> = []
+    pub clean_dry: bool = true
+    pub clean_ran: bool = false
+
+    // Tools
+    pub tools_dir: str = ""
+    pub infocheck: Option<lab.tools.InfoCheckReport> = .None
+
+    pub notice: Option<Notice> = .None
+    /// The destructive action waiting for the dialog. None when no dialog is open.
+    pub confirm: Option<Confirm> = .None
+    /// The call the window asked for, waiting for the live step to make it. Empty in pure tests.
+    pub pending: Option<Op> = .None
+    /// The last action asked for, as "service:start:NAME", "skills:sync" or "refresh".
+    pub last_action: str = ""
+}
+
+pub fn Model.new(dark: bool, move router: rpcbin.Peer, move socket: str) -> Model {
+    let theme = if dark { poraui.theme.Theme.dark() } else { poraui.theme.Theme.light() }
+    Model { theme, dark, router, socket }
+}
+
+pub fn Model.summary(s: Model) -> Summary {
+    let sum = Summary { total: s.services.len() }
+    for i in 0..s.services.len() {
+        let st = s.services[i].clone()
+        if st.state == "running" { sum.running += 1 }
+        else if st.state == "failed" { sum.failed += 1 }
+        else { sum.stopped += 1 }
+    }
+    sum
+}
+
+pub fn Model.service_named(s: Model, name: str) -> Option<lab.services.ServiceItem> {
+    for i in 0..s.services.len() {
+        if s.services[i].name == name { return .Some(s.services[i].clone()) }
+    }
+    .None
+}
+
+pub fn Model.repo_named(s: Model, name: str) -> Option<lab.repo.RepoItem> {
+    for i in 0..s.repos.len() {
+        if s.repos[i].name == name { return .Some(s.repos[i].clone()) }
+    }
+    .None
+}
+
+pub fn Model.filtered_repos(s: Model) -> Vec<lab.repo.RepoItem> {
+    let q = lab_repo.to_lower(s.repo_query.trim())
+    let out: Vec<lab.repo.RepoItem> = []
+    for i in 0..s.repos.len() {
+        let r = s.repos[i].clone()
+        if q.is_empty() || lab_repo.to_lower(r.name).contains(q) || lab_repo.to_lower(r.branch).contains(q) {
+            out.push(move r)
+        }
+    }
+    out
+}
+
+pub fn Model.filtered_skills(s: Model) -> Vec<lab.skills.SkillItem> {
+    let q = lab_repo.to_lower(s.skill_query.trim())
+    let out: Vec<lab.skills.SkillItem> = []
+    for i in 0..s.skills.len() {
+        let sk = s.skills[i].clone()
+        if q.is_empty() || lab_repo.to_lower(sk.name).contains(q) || lab_repo.to_lower(sk.description).contains(q) || lab_repo.to_lower(sk.source).contains(q) {
+            out.push(move sk)
+        }
+    }
+    out
+}
+
+/// What the skills tab lists: the answer of the last find, or else the local filter.
+pub fn Model.shown_skills(s: Model) -> Vec<lab.skills.SkillItem> {
+    if s.skill_searched { s.skill_hits.clone() } else { s.filtered_skills() }
+}
+
+pub fn Model.filtered_secrets(s: Model) -> Vec<lab.secrets.SecretKey> {
+    let q = lab_repo.to_lower(s.secret_query.trim())
+    let out: Vec<lab.secrets.SecretKey> = []
+    for i in 0..s.secrets.len() {
+        let k = s.secrets[i].clone()
+        if q.is_empty() || lab_repo.to_lower(k.key).contains(q) || lab_repo.to_lower(k.description).contains(q) {
+            out.push(move k)
+        }
+    }
+    out
+}
+
+/// Whether a build flag is on.
+pub fn Model.flag_on(s: Model, key: str) -> bool {
+    for i in 0..s.build_flags.len() {
+        if s.build_flags[i] == key { return true }
+    }
+    false
+}
+
+/// Whether an app is picked for the next build.
+pub fn Model.app_picked(s: Model, name: str) -> bool {
+    for i in 0..s.build_apps.len() {
+        if s.build_apps[i] == name { return true }
+    }
+    false
+}
+
+/// The build request the window sends for the picked apps and flags. No app picked means all.
+pub fn Model.build_request(s: Model) -> lab.build.BuildRequest {
+    lab.build.BuildRequest {
+        names: s.build_apps.clone(),
+        release: s.flag_on("release"),
+        check_only: s.flag_on("check_only"),
+        install: s.flag_on("install"),
+        restart: s.flag_on("restart"),
+        run_tests: s.flag_on("run_tests"),
+        pull: s.flag_on("pull"),
+    }
+}
+
+/// Comma-separated tags as a list: trimmed, with empty entries left out.
+pub fn split_tags(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in text.split(",") {
+        let t = part.trim()
+        if !t.is_empty() { out.push(t) }
+    }
+    out
+}
+
+/// Why an operation cannot be asked for yet, in words for a person. Empty when it can.
+/// The message never contains a secret value.
+pub fn Model.problem_of(s: Model, op: Op) -> str {
+    match op {
+        .SecretSet { key, value, .. } => {
+            if key.trim().is_empty() { "A secret needs a name." }
+            else if value.is_empty() { "A secret needs a value." }
+            else { "" }
+        },
+        .SecretReveal { key } => { if key.is_empty() { "Choose a secret first." } else { "" } },
+        .SecretDelete { key } => { if key.is_empty() { "Choose a secret first." } else { "" } },
+        .KeepSet { service, commit, .. } => {
+            if service.is_empty() { "Choose a service to pin first." }
+            else if commit.trim().is_empty() { "A pin needs a commit." }
+            else { "" }
+        },
+        .KeepClear { service } => { if service.is_empty() { "Choose a service first." } else { "" } },
+        .ServiceCtl { name, .. } => { if name.is_empty() { "Choose a service first." } else { "" } },
+        .ServiceKill { name } => { if name.is_empty() { "Choose a service first." } else { "" } },
+        .ServiceLogs { name, .. } => { if name.is_empty() { "Choose a service first." } else { "" } },
+        .RepoBranches { name } => { if name.is_empty() { "Choose a repository first." } else { "" } },
+        .RepoPull { name } => { if name.is_empty() { "Choose a repository first." } else { "" } },
+        .RepoPush { name } => { if name.is_empty() { "Choose a repository first." } else { "" } },
+        .RepoCommit { name, message } => {
+            if name.is_empty() { "Choose a repository first." }
+            else if message.trim().is_empty() { "A commit needs a message." }
+            else { "" }
+        },
+        .CdTarget { query } => { if query.trim().is_empty() { "Type part of a repository name." } else { "" } },
+        _ => "",
+    }
+}
+
+/// The title of a confirmation dialog.
+pub fn Confirm.title(c: Confirm) -> str {
+    match c {
+        .KillService { name } => "Kill ${name}?",
+        .DeleteSecret { key } => "Delete secret ${key}?",
+        .CleanApps => "Clean old apps?",
+        .PushRepo { name } => "Push ${name}?",
+    }
+}
+
+/// What the confirmation says will happen.
+pub fn Confirm.detail(c: Confirm) -> str {
+    match c {
+        .KillService { .. } => "The service is stopped by force. Use this only when a normal stop does not work.",
+        .DeleteSecret { .. } => "The key and its value are removed from hero_router. This cannot be undone.",
+        .CleanApps => "Old programs and old names are removed from hero_proc and ~/hero/bin. Run a dry run first to see what goes.",
+        .PushRepo { .. } => "The commits of this branch go to its remote.",
+    }
+}
+
+/// The label of the confirm button.
+pub fn Confirm.label(c: Confirm) -> str {
+    match c {
+        .KillService { .. } => "Kill",
+        .DeleteSecret { .. } => "Delete",
+        .CleanApps => "Clean",
+        .PushRepo { .. } => "Push",
+    }
+}
+
+/// The call a confirmed action makes.
+pub fn Confirm.op(move c: Confirm) -> Op {
+    match move c {
+        .KillService { name } => Op.ServiceKill { name },
+        .DeleteSecret { key } => Op.SecretDelete { key },
+        .CleanApps => Op.AppsClean { dry: false },
+        .PushRepo { name } => Op.RepoPush { name },
+    }
+}
+
+/// The action's name for `last_action`.
+pub fn Op.label(op: Op) -> str {
+    match op {
+        .Refresh => "refresh",
+        .ServiceCtl { name, action } => "service:$action:$name",
+        .ServiceKill { name } => "service:kill:$name",
+        .ServiceLogs { name, .. } => "service:logs:$name",
+        .KeepSet { service, .. } => "keep:set:$service",
+        .KeepClear { service } => "keep:clear:$service",
+        .RepoBranches { name } => "repo:branches:$name",
+        .RepoPull { name } => "repo:pull:$name",
+        .RepoCommit { name, .. } => "repo:commit:$name",
+        .RepoPush { name } => "repo:push:$name",
+        .SkillsFind { query } => "skills:find:$query",
+        .SkillsSync { dry_run } => if dry_run { "skills:sync:dry" } else { "skills:sync" },
+        .SecretReveal { key } => "secret:reveal:$key",
+        .SecretSet { key, .. } => "secret:set:$key",
+        .SecretDelete { key } => "secret:delete:$key",
+        .SecretUnlockCode => "secret:unlock_code",
+        .BuildRun { .. } => "build:run",
+        .AppsClean { dry } => if dry { "apps:clean:dry" } else { "apps:clean" },
+        .ToolsInfocheck { dir } => "tools:infocheck:$dir",
+        .PathExports { shell } => "system:path_exports:$shell",
+        .CdTarget { query } => "system:cd_target:$query",
+    }
+}
+
+/// Queues a call, or says why it cannot be made yet.
+priv fn queue(mut s: Model, move op: Op) {
+    let problem = s.problem_of(op)
+    if !problem.is_empty() {
+        s.notice = .Some(Notice { title: problem, color: .Warning })
+        return
+    }
+    s.last_action = Op.label(op)
+    s.pending = .Some(op)
+}
+
+/// Sets one text field by its key. Unknown keys change nothing.
+priv fn set_field(mut s: Model, field: str, move text: str) {
+    match field {
+        "repo_query" => { s.repo_query = text },
+        "skill_query" => { s.skill_query = text; s.skill_searched = false },
+        "secret_query" => { s.secret_query = text },
+        "secret_key" => { s.secret_key = text },
+        "secret_value" => { s.secret_value = text },
+        "secret_description" => { s.secret_description = text },
+        "secret_tags" => { s.secret_tags = text },
+        "keep_commit" => { s.keep_commit = text },
+        "keep_note" => { s.keep_note = text },
+        "commit_message" => { s.commit_message = text },
+        "tools_dir" => { s.tools_dir = text },
+        "cd_query" => { s.cd_query = text },
+        _ => {},
+    }
+}
+
+/// What the window does on a message that needs nothing but its own state. Pure: the tests run it.
+pub fn apply_pure(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .SelectTab { nav } => {
+            s.tab = nav.focus(mut cmds)
+            s.revealed_value = ""
+            s.revealed_key = ""
+            s.unlock_code = ""
+        },
+        .ToggleTheme => {
+            s.dark = !s.dark
+            s.theme = if s.dark { poraui.theme.Theme.dark() } else { poraui.theme.Theme.light() }
+        },
+        .RefreshAll => { queue(mut s, Op.Refresh) },
+        .DismissNotice => { s.notice = .None },
+        .SetField { field, text } => { set_field(mut s, field, text) },
+        .SelectService { name } => {
+            s.selected_service = name.clone()
+            s.keep_commit = ""
+            s.keep_note = ""
+        },
+        .SelectRepo { name } => {
+            s.selected_repo = name.clone()
+            s.branches = []
+        },
+        .ToggleApp { name } => {
+            if s.app_picked(name) {
+                let kept: Vec<str> = []
+                for i in 0..s.build_apps.len() { if s.build_apps[i] != name { kept.push(s.build_apps[i].clone()) } }
+                s.build_apps = kept
+            } else {
+                s.build_apps.push(name)
+            }
+        },
+        .ToggleFlag { key } => {
+            if s.flag_on(key) {
+                let kept: Vec<str> = []
+                for i in 0..s.build_flags.len() { if s.build_flags[i] != key { kept.push(s.build_flags[i].clone()) } }
+                s.build_flags = kept
+            } else {
+                s.build_flags.push(key)
+            }
+        },
+        .HideRevealed => {
+            s.revealed_key = ""
+            s.revealed_value = ""
+            s.unlock_code = ""
+        },
+        .Ask { what } => { s.confirm = .Some(what) },
+        .ConfirmNo => { s.confirm = .None },
+        .ConfirmYes => {
+            if (s.confirm.clone()) is .Some(c) {
+                s.confirm = .None
+                queue(mut s, Confirm.op(c))
+            }
+        },
+        .Do { op } => { queue(mut s, op) },
+    }
+}
+
+impl ui.App<Msg> for Model {
+    fn draw(s: Model, mut v: ui.View<Msg>) { draw_app(s, mut v) }
+    fn on(mut s: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) { apply_pure(mut s, msg.clone(), mut cmds) }
+}

@@ -11,7 +11,7 @@ priv fn to_keep(k: lab_services.KeepEntry) -> KeepItem {
 
 priv fn svc_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
 
-pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.Fs, std.sys.Net } {
+pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
     fn service_list() -> std.Vec<ServiceItem> fails { rpcbin.Fault } {
         let items = provide { std.sys.Unix.Live } {
             lab_services.list_statuses(paths) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
@@ -65,5 +65,28 @@ pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.F
 
     fn keep_clear(r#service: str) -> bool fails { rpcbin.Fault } {
         lab_services.clear_keep(lab_services.keeps_file(paths), r#service) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+    }
+
+    fn service_kill(name: str) -> bool fails { rpcbin.Fault } {
+        provide { std.sys.Unix.Live } {
+            let _ = lab_services.service_action(paths, lab_build.proc_name(name), "kill") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+        true
+    }
+
+    fn service_logs(req: ServiceLogsReq) -> str fails { rpcbin.Fault } {
+        let n: u64 = if req.lines == 0 { 200 } else { req.lines }
+        provide { std.sys.Unix.Live } {
+            lab_services.service_logs(paths, lab_build.proc_name(req.name), n) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+    }
+
+    fn proc_status() -> ProcStatus fails { rpcbin.Fault } {
+        let alive = provide { std.sys.Unix.Live } { lab_services.proc_alive(paths) }
+        let statuses = provide { std.sys.Unix.Live } {
+            lab_services.list_statuses(paths) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        }
+        let sum = lab_services.summarize(alive, statuses)
+        ProcStatus { alive: sum.alive, total: sum.total, running: sum.running, stopped: sum.stopped, failed: sum.failed }
     }
 }

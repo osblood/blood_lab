@@ -1,0 +1,221 @@
+/// Hostless deterministic PoraUI workflow tests using `poraui.scene.Harness`, and pure tests of the model.
+namespace lab_ui
+
+priv fn sample_model() -> Model {
+    let m = Model.new(true, rpcbin.Peer { service: "hlab", path: "", session: [] }, "")
+    m.online = true
+    m.services = [
+        lab.services.ServiceItem { name: "hero_router", state: "running", restarts: 0 },
+        lab.services.ServiceItem { name: "blood_foundry", state: "stopped", restarts: 1 },
+    ]
+    m.repos = [
+        lab.repo.RepoItem { name: "blood_lab", path: "/home/alice/hero/code/blood_lab", branch: "development", dirty: false },
+        lab.repo.RepoItem { name: "hero_router", path: "/home/alice/hero/code/hero_router", branch: "development", dirty: true },
+    ]
+    m.skills = [
+        lab.skills.SkillItem { name: "blood_hero_ui", source: "blood_skills", description: "Build Blood UIs with PoraUI", tags: ["ui"], technology: ["blood"] },
+        lab.skills.SkillItem { name: "lab", source: "hero_skills", description: "Hero workstation CLI", tags: ["tool"], technology: ["rust"] },
+    ]
+    m.secret_status = lab.secrets.SecretStatus { count: 2, shared: 0, locked: false, detail: "" }
+    m.secrets = [
+        lab.secrets.SecretKey { key: "FORGE_TOKEN", description: "", scope: "local", version: 1, has_value: true, tags: [] },
+        lab.secrets.SecretKey { key: "OPENROUTER_API_KEY", description: "", scope: "shared", version: 1, has_value: false, tags: [] },
+    ]
+    m.build_targets = [
+        lab.build.BuildTarget { app: "hplanner", repo: "hplanner", service: "hplanner", server: "hplanner", binaries: ["hplanner"] },
+        lab.build.BuildTarget { app: "hbiz", repo: "hbiz", service: "", server: "", binaries: ["hbiz"] },
+    ]
+    m
+}
+
+priv fn nav(index: u64, path: str) -> poraui.Navigation {
+    poraui.Navigation { index, target: poraui.scene.id(path), from_key: false }
+}
+
+test "Harness renders services view, toggles theme, and starts stopped service" {
+    let h = poraui.scene.Harness.open<Model, Msg>(sample_model(), 1180.0, 800.0, true)
+    h.redraw()
+
+    assert h.speak("page/root/shell/header/actions/theme/action").contains("Light")
+    assert h.click("page/root/shell/header/actions/theme/action")
+    h.redraw()
+    assert !h.model.dark
+    assert h.speak("page/root/shell/header/actions/theme/action").contains("Dark")
+
+    // Start the second service (`blood_foundry`) via real click hit-testing
+    assert h.click("page/root/shell/body/services_tab/svc_body/svc_list/svc_scroll/svc_rows/svc_1/btns/start/action")
+    h.redraw()
+    // The change is asked for; the live step makes the call and reads the state again.
+    assert h.model.last_action == "service:start:blood_foundry"
+    assert h.model.pending.is_some()
+}
+
+test "Harness shows how to start hlab when it does not answer" {
+    let m = sample_model()
+    m.online = false
+    m.offline = NOT_RUNNING
+    let h = poraui.scene.Harness.open<Model, Msg>(m, 1180.0, 800.0, true)
+    h.redraw()
+    assert h.speak("page/root/shell/header/brand/proc_badge").contains("not running")
+    assert h.speak("page/root/shell/body/offline/offline_state/description").contains("hlab --start")
+}
+
+test "Harness switches tabs and filters repos, skills, and masked secrets" {
+    let h = poraui.scene.Harness.open<Model, Msg>(sample_model(), 1180.0, 800.0, true)
+    h.redraw()
+
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut h.model, Msg.SelectTab { nav: nav(1, "page/root/shell/tabs") }, mut cmds)
+    h.redraw()
+    assert h.model.tab == TAB_REPOS
+    apply_pure(mut h.model, Msg.SetField { field: "repo_query", text: "blood" }, mut cmds)
+    assert h.model.filtered_repos().len() == 1
+    assert h.model.filtered_repos()[0].name == "blood_lab"
+
+    // Switch to Skills (index 2) and ask for a dry sync
+    apply_pure(mut h.model, Msg.SelectTab { nav: nav(2, "page/root/shell/tabs") }, mut cmds)
+    h.redraw()
+    assert h.click("page/root/shell/body/skills_tab/sync_bar/sync_skills/action")
+    h.redraw()
+    assert h.model.last_action == "skills:sync"
+
+    // Switch to Secrets (index 3): the names show, and no value is shown
+    apply_pure(mut h.model, Msg.SelectTab { nav: nav(3, "page/root/shell/tabs") }, mut cmds)
+    h.redraw()
+    assert h.model.filtered_secrets().len() == 2
+    assert h.model.revealed_value.is_empty()
+}
+
+test "Harness: a destructive action asks first and does nothing until confirmed" {
+    let h = poraui.scene.Harness.open<Model, Msg>(sample_model(), 1180.0, 800.0, true)
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut h.model, Msg.Ask { what: Confirm.KillService { name: "hero_router" } }, mut cmds)
+    h.redraw()
+    assert h.model.confirm.is_some()
+    assert h.model.pending.is_none()
+    assert h.speak("page/root/confirm/place/panel/detail").contains("stopped by force")
+    assert h.click("page/root/confirm/place/panel/actions/cancel/action")
+    h.redraw()
+    assert h.model.confirm.is_none()
+    assert h.model.pending.is_none()
+}
+
+test "Model: summary counts services by state" {
+    let m = sample_model()
+    let s = m.summary()
+    assert s.total == 2
+    assert s.running == 1
+    assert s.stopped == 1
+    assert s.failed == 0
+}
+
+test "Model: skills show the find answer while it is shown, and the local filter otherwise" {
+    let m = sample_model()
+    m.skill_query = "lab"
+    assert m.shown_skills().len() == 1
+    m.skill_hits = [lab.skills.SkillItem { name: "found", source: "hero_skills", description: "", tags: [], technology: [] }]
+    assert m.shown_skills().len() == 1
+    m.skill_searched = true
+    assert m.shown_skills()[0].name == "found"
+}
+
+test "Model: secret tags are split, trimmed and without empty entries" {
+    let tags = split_tags(" ci, ,deploy ,, prod ")
+    assert tags.len() == 3
+    assert tags[0] == "ci"
+    assert tags[1] == "deploy"
+    assert tags[2] == "prod"
+    assert split_tags("").is_empty()
+}
+
+test "Model: an operation without its input says what is missing, and is not queued" {
+    let m = sample_model()
+    assert m.problem_of(Op.SecretSet { key: "", value: "x", description: "", tags: [] }) == "A secret needs a name."
+    assert m.problem_of(Op.SecretSet { key: "test_key", value: "", description: "", tags: [] }) == "A secret needs a value."
+    assert m.problem_of(Op.SecretSet { key: "test_key", value: "v", description: "", tags: [] }).is_empty()
+    assert m.problem_of(Op.KeepSet { service: "hero_router", commit: " ", note: "" }) == "A pin needs a commit."
+    assert m.problem_of(Op.RepoCommit { name: "blood_lab", message: "" }) == "A commit needs a message."
+
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.Do { op: Op.SecretSet { key: "", value: "x", description: "", tags: [] } }, mut cmds)
+    assert m.pending.is_none()
+    if m.notice is .Some(n) { assert n.title == "A secret needs a name." } else { assert false }
+}
+
+test "Model: confirmation yes queues the call, no drops it" {
+    let m = sample_model()
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.Ask { what: Confirm.DeleteSecret { key: "test_key" } }, mut cmds)
+    apply_pure(mut m, Msg.ConfirmYes, mut cmds)
+    assert m.confirm.is_none()
+    assert m.last_action == "secret:delete:test_key"
+    assert m.pending.is_some()
+
+    let n = sample_model()
+    apply_pure(mut n, Msg.Ask { what: Confirm.PushRepo { name: "blood_lab" } }, mut cmds)
+    apply_pure(mut n, Msg.ConfirmNo, mut cmds)
+    assert n.confirm.is_none()
+    assert n.pending.is_none()
+    assert n.last_action.is_empty()
+}
+
+test "Model: every destructive action maps to its call" {
+    assert Op.label(Confirm.op(Confirm.CleanApps)) == "apps:clean"
+    assert Op.label(Confirm.op(Confirm.PushRepo { name: "r" })) == "repo:push:r"
+    assert Op.label(Confirm.op(Confirm.KillService { name: "s" })) == "service:kill:s"
+    assert Confirm.label(Confirm.DeleteSecret { key: "k" }) == "Delete"
+}
+
+test "Model: a secret value is shown only until the window hides it or changes tab" {
+    let m = sample_model()
+    let cmds = ui.Cmds.new<Msg>()
+    m.revealed_key = "FORGE_TOKEN"
+    m.revealed_value = "test-value"
+    apply_pure(mut m, Msg.HideRevealed, mut cmds)
+    assert m.revealed_value.is_empty()
+    assert m.revealed_key.is_empty()
+
+    m.revealed_key = "FORGE_TOKEN"
+    m.revealed_value = "test-value"
+    apply_pure(mut m, Msg.SelectTab { nav: nav(3, "page/root/shell/tabs") }, mut cmds)
+    assert m.revealed_value.is_empty()
+}
+
+test "Model: build flags and picked apps decide the build request" {
+    let m = sample_model()
+    assert m.flag_on("install")
+    assert m.flag_on("restart")
+    assert !m.flag_on("release")
+    assert m.build_request().names.is_empty()
+
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.ToggleFlag { key: "release" }, mut cmds)
+    apply_pure(mut m, Msg.ToggleFlag { key: "install" }, mut cmds)
+    apply_pure(mut m, Msg.ToggleApp { name: "hbiz" }, mut cmds)
+    let req = m.build_request()
+    assert req.release
+    assert !req.install
+    assert req.restart
+    assert req.names.len() == 1
+    assert req.names[0] == "hbiz"
+
+    apply_pure(mut m, Msg.ToggleApp { name: "hbiz" }, mut cmds)
+    assert m.build_request().names.is_empty()
+}
+
+test "Model: refresh asks hlab to be read again" {
+    let m = sample_model()
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.RefreshAll, mut cmds)
+    assert m.pending is .Some(_)
+    assert m.last_action == "refresh"
+}
+
+test "Model: a text field changes by its key, and an unknown key changes nothing" {
+    let m = sample_model()
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.SetField { field: "tools_dir", text: "/x" }, mut cmds)
+    apply_pure(mut m, Msg.SetField { field: "no_such_field", text: "y" }, mut cmds)
+    assert m.tools_dir == "/x"
+    assert m.repo_query.is_empty()
+}

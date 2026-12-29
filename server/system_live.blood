@@ -1,7 +1,7 @@
 /// Implementation of `blood_lab.system.SystemApi`.
 namespace lab.system
 
-pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi {
+pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi needs { std.sys.Fs } {
     fn info() -> LabInfo fails { rpcbin.Fault } {
         LabInfo {
             name: lab.NAME,
@@ -21,5 +21,14 @@ pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi {
             bin: paths.bin.clone(),
             cfg: paths.cfg.clone(),
         }
+    }
+
+    fn path_exports(shell: str) -> str fails { rpcbin.Fault } {
+        lab_core.render_path_exports(paths, shell) catch { lab_core.CoreError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+    }
+
+    fn cd_target(query: str) -> str fails { rpcbin.Fault } {
+        let repos = lab_repo.scan_local_repos(paths.code)
+        if lab_repo.best_cd_match(repos, query) is .Some(r) { r.path } else { "" }
     }
 }

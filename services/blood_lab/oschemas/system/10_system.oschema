@@ -1,4 +1,4 @@
-# blood_lab.system — health, version, and derived Hero paths.
+# blood_lab.system — health, version, derived Hero paths, and shell helpers.
 
 # Derived Hero workstation paths rooted at $HOME/hero.
 LabPaths = {
@@ -21,8 +21,10 @@ LabInfo = {
 
 service SystemService {
   version:     "0.1.0"
-  description: "blood_lab system info and derived Hero workstation paths."
+  description: "blood_lab system info, derived Hero workstation paths, and shell helpers."
 
-  info() -> LabInfo    # Return service name, version, commit, and Blood toolchain version.
-  paths() -> LabPaths  # Return the derived $HOME/hero workstation paths.
+  info() -> LabInfo                             # Return service name, version, commit, and Blood toolchain version.
+  paths() -> LabPaths                           # Return the derived $HOME/hero workstation paths.
+  path_exports(shell: str) -> str               # The shell lines that export the Hero paths: bash, zsh or sh.
+  cd_target(query: str) -> str                  # The path of the local repo that best matches the query; "" when none.
 }

@@ -1,0 +1,91 @@
+/// The Build tab: the apps `hlab` builds from their repos, with the options of `lab_build`.
+namespace lab_ui
+
+priv fn flag_switch(s: Model, mut v: ui.View<Msg>, key: str, label: str) {
+    poraui.switch(
+        mut v,
+        "flag_$key",
+        label,
+        s.flag_on(key),
+        s.theme,
+        poraui.Choice {},
+        Msg.ToggleFlag { key: key.clone() },
+    )
+}
+
+priv fn build_result(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    poraui.card(mut v, "build_result", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+        poraui.card_title(mut v, "Last build", t)
+        if !s.build_ran {
+            poraui.text(mut v, "none", "No build has run in this window yet. A build takes minutes; the window waits for it.", t, poraui.Text { muted: true, width: .Fill })
+        } else {
+            poraui.chip(mut v, "overall", if s.build_ok { "every app built" } else { "some apps failed" }, t, poraui.Chip { color: if s.build_ok { .Success } else { .Danger }, size: .Sm })
+            for i in 0..s.build_lines.len() {
+                let line = s.build_lines[i].clone()
+                v.row("bl_$i", ui.Box { w: .Fill, align: .Start, gap: 8.0 }) { mut v =>
+                    poraui.chip(mut v, "ok", if line.ok { "ok" } else { "failed" }, t, poraui.Chip { color: if line.ok { .Success } else { .Danger }, size: .Sm })
+                    v.col("bt", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        poraui.text(mut v, "app", line.app.clone(), t, poraui.Text { face: ui.FACE_MEDIUM })
+                        if !line.message.is_empty() {
+                            poraui.text(mut v, "msg", line.message.clone(), t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
+                        }
+                        if !line.binaries.is_empty() {
+                            poraui.text(mut v, "bins", "installed: ${std.text.join(line.binaries.clone(), ", ")}", t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_build(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.col("build_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.row("build_body", ui.Box { w: .Fill, gap: 12.0, align: .Start }) { mut v =>
+            poraui.card(mut v, "targets", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                poraui.card_title(mut v, "Apps to build (none picked = all ${s.build_targets.len()})", t)
+                v.scroll("target_scroll", ui.Box { w: .Fill, h: .Fixed(440.0) }) { mut v =>
+                    v.col("target_rows", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                        for i in 0..s.build_targets.len() {
+                            let bt = s.build_targets[i].clone()
+                            v.col("t_$i", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                poraui.checkbox(
+                                    mut v,
+                                    "pick",
+                                    bt.app.clone(),
+                                    s.app_picked(bt.app.clone()),
+                                    t,
+                                    poraui.Choice {},
+                                    Msg.ToggleApp { name: bt.app.clone() },
+                                )
+                                poraui.text(mut v, "from", "repo ${bt.repo}, program ${std.text.join(bt.binaries.clone(), ", ")}", t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
+                            }
+                        }
+                    }
+                }
+            }
+            v.col("build_side", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                poraui.card(mut v, "options", t, poraui.Card { width: .Fill, padding: 14.0, gap: 10.0 }) { mut v =>
+                    poraui.card_title(mut v, "Options", t)
+                    flag_switch(s.clone(), mut v, "install", "Install the binaries into ~/hero/bin")
+                    flag_switch(s.clone(), mut v, "restart", "Restart the apps that run")
+                    flag_switch(s.clone(), mut v, "release", "Release build (optimized)")
+                    flag_switch(s.clone(), mut v, "run_tests", "Run the tests")
+                    flag_switch(s.clone(), mut v, "pull", "Update the checkouts first")
+                    flag_switch(s.clone(), mut v, "check_only", "Check only: compile nothing")
+                    poraui.button(
+                        mut v,
+                        "build",
+                        "Build now",
+                        t,
+                        poraui.Button { variant: .Primary, size: .Md, icon: .Some(.Wrench) },
+                        Msg.Do { op: Op.BuildRun { req: s.build_request() } },
+                    )
+                }
+                build_result(s.clone(), mut v)
+            }
+        }
+    }
+}

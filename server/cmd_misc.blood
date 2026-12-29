@@ -87,24 +87,3 @@ priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio }
     }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("hlab agent: cannot launch $prog ($kind)"); return 1 } }
     match out.status { .Code(c) => c, _ => 1 }
 }
-
-priv fn cmd_ui(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let p = lab_core.paths()
-    let app = "${p.bin}/hlab_app"
-    let local = "${p.code}/blood_lab/target/hlab_app"
-    let bin = if std.sys.Fs.exists(app) catch { _ => false } { app }
-        else if std.sys.Fs.exists(local) catch { _ => false } { local }
-        else {
-            std.sys.Stdio.eprintln("hlab --ui: hlab_app not built yet — run hlab build hlab")
-            return 1
-        }
-    let pass: Vec<str> = []
-    for i in 1..args.len() { pass.push(args[i].clone()) }
-    let out = std.sys.Process.run_status(std.sys.Command {
-        args: pass,
-        stdout: .Inherit,
-        stderr: .Inherit,
-        ..std.sys.command(bin)
-    }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("hlab --ui: cannot start $bin ($kind)"); return 1 } }
-    match out.status { .Code(c) => c, _ => 1 }
-}

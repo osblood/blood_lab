@@ -1,6 +1,6 @@
 /target/
 /lib/
-/cli/gen/
-/cli/stamp.blood
+/server/gen/
+/server/stamp.blood
 /docs/_build/
 .DS_Store

@@ -1,0 +1,87 @@
+/// The Skills tab: the skills of hero_skills and blood_skills, find, validation and sync.
+namespace lab_ui
+
+pub fn draw_skills(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let shown = s.shown_skills()
+    v.col("skills_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+            poraui.search_field(
+                mut v,
+                "skill_search",
+                "Find a skill by name, description or tag...",
+                s.skill_query.clone(),
+                t,
+                poraui.Input {},
+                { move text => Msg.SetField { field: "skill_query", text } },
+            )
+            poraui.button(
+                mut v,
+                "find",
+                "Find",
+                t,
+                poraui.Button { variant: .Secondary, size: .Md, icon: .Some(.Search) },
+                Msg.Do { op: Op.SkillsFind { query: s.skill_query.clone() } },
+            )
+            if s.skill_searched {
+                poraui.button(
+                    mut v,
+                    "all",
+                    "Show all",
+                    t,
+                    poraui.Button { variant: .Ghost, size: .Md },
+                    Msg.SetField { field: "skill_query", text: "" },
+                )
+            }
+        }
+        v.row("sync_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            poraui.button(
+                mut v,
+                "sync_dry",
+                "Sync (dry run)",
+                t,
+                poraui.Button { variant: .Secondary, size: .Md, icon: .Some(.RefreshCw) },
+                Msg.Do { op: Op.SkillsSync { dry_run: true } },
+            )
+            poraui.button(
+                mut v,
+                "sync_skills",
+                "Sync skills",
+                t,
+                poraui.Button { variant: .Primary, size: .Md, icon: .Some(.RefreshCw) },
+                Msg.Do { op: Op.SkillsSync { dry_run: false } },
+            )
+        }
+        poraui.card(mut v, "skills_card", t, poraui.Card { padding: 14.0, gap: 8.0 }) { mut v =>
+            poraui.card_title(
+                mut v,
+                if s.skill_searched { "Found ${shown.len()} skill(s) for \"${s.skill_query.trim()}\"" } else { "Skills (${shown.len()} of ${s.skills.len()})" },
+                t,
+            )
+            v.scroll("skills_scroll", ui.Box { w: .Fill, h: .Fixed(420.0) }) { mut v =>
+                v.col("skill_rows", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    for i in 0..shown.len() {
+                        let sk = shown[i].clone()
+                        v.row("sk_$i", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+                            v.col("meta", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                poraui.text(mut v, "name", sk.name.clone(), t, poraui.Text { face: ui.FACE_MEDIUM })
+                                poraui.text(mut v, "desc", sk.description.clone(), t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
+                            }
+                            poraui.chip(
+                                mut v,
+                                "src",
+                                sk.source.clone(),
+                                t,
+                                poraui.Chip { color: if sk.source == "blood_skills" { .Accent } else { .Default }, size: .Sm },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        poraui.card(mut v, "issues_card", t, poraui.Card { padding: 14.0, gap: 8.0 }) { mut v =>
+            poraui.card_title(mut v, "Validation: ${s.skill_issues.len()} issue(s)", t)
+            bullet_list(mut v, "issues", s.skill_issues.clone(), "No issues.", t)
+        }
+    }
+}

@@ -1,0 +1,16 @@
+# blood_lab.tools — checks of a repo against the Hero standard.
+
+InfoCheckReport = {
+  repo_dir: str
+  ok: bool
+  kind: str          # "blood", "rust" or "unknown"
+  checks_passed: u64
+  issues: [str]
+}
+
+service ToolsService {
+  version:     "0.1.0"
+  description: "Check a repo for the Hero standard: hero_repo.toml, README, toolchain, services/."
+
+  tools_infocheck(dir: str) -> InfoCheckReport # Audit the repo at dir; "" means the current directory.
+}

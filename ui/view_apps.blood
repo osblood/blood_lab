@@ -1,0 +1,88 @@
+/// The Apps tab: the Blood apps installed here, their state in hero_proc, and old programs to take away.
+namespace lab_ui
+
+priv fn app_row(mut v: ui.View<Msg>, i: u64, a: lab.apps.AppItem, t: poraui.theme.Theme) {
+    v.col("app_$i", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+            poraui.text(mut v, "name", a.app.clone(), t, poraui.Text { face: ui.FACE_MEDIUM })
+            v.row("chips", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
+                if !a.state.is_empty() {
+                    poraui.chip(mut v, "st", a.state.clone(), t, poraui.Chip { color: status_color(a.state.clone()), size: .Sm })
+                } else {
+                    poraui.chip(mut v, "st", "no server", t, poraui.Chip { size: .Sm })
+                }
+            }
+        }
+        poraui.text(mut v, "repo", "repo ${a.repo}", t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
+        if !a.installed.is_empty() {
+            poraui.text(mut v, "inst", "installed: ${std.text.join(a.installed.clone(), ", ")}", t, poraui.Text { size: t.font_xs, width: .Fill })
+        }
+        if !a.missing.is_empty() {
+            poraui.text(mut v, "miss", "missing: ${std.text.join(a.missing.clone(), ", ")}", t, poraui.Text { size: t.font_xs, width: .Fill })
+        }
+        if !a.old_programs.is_empty() {
+            poraui.text(mut v, "old", "old programs: ${std.text.join(a.old_programs.clone(), ", ")}", t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
+        }
+    }
+}
+
+pub fn draw_apps(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.col("apps_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.row("apps_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            poraui.card_title(mut v, "Apps (${s.apps.len()})", t)
+            poraui.button(
+                mut v,
+                "clean_dry",
+                "Dry run",
+                t,
+                poraui.Button { variant: .Secondary, size: .Md, icon: .Some(.ListChecks) },
+                Msg.Do { op: Op.AppsClean { dry: true } },
+            )
+            poraui.button(
+                mut v,
+                "clean",
+                "Clean old programs",
+                t,
+                poraui.Button { variant: .DangerSoft, size: .Md, icon: .Some(.Trash2) },
+                Msg.Ask { what: Confirm.CleanApps },
+            )
+        }
+        v.row("apps_body", ui.Box { w: .Fill, gap: 12.0, align: .Start }) { mut v =>
+            poraui.card(mut v, "apps_card", t, poraui.Card { width: .Fill, padding: 14.0, gap: 10.0 }) { mut v =>
+                poraui.card_title(mut v, "Installed apps", t)
+                v.scroll("apps_scroll", ui.Box { w: .Fill, h: .Fixed(480.0) }) { mut v =>
+                    v.col("app_rows", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                        for i in 0..s.apps.len() {
+                            app_row(mut v, i, s.apps[i].clone(), t)
+                        }
+                    }
+                }
+            }
+            poraui.card(mut v, "clean_card", t, poraui.Card { width: .Fill, padding: 14.0, gap: 10.0 }) { mut v =>
+                poraui.card_title(mut v, "Clean", t)
+                if !s.clean_ran {
+                    poraui.text(mut v, "none", "Run a dry run first: it says what would go and changes nothing.", t, poraui.Text { muted: true, width: .Fill })
+                } else {
+                    poraui.chip(
+                        mut v,
+                        "mode",
+                        if s.clean_dry { "dry run: nothing changed" } else { "cleaned" },
+                        t,
+                        poraui.Chip { color: if s.clean_dry { .Accent } else { .Success }, size: .Sm },
+                    )
+                    for i in 0..s.clean_lines.len() {
+                        let c = s.clean_lines[i].clone()
+                        v.col("cl_$i", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            poraui.text(mut v, "app", c.app.clone(), t, poraui.Text { face: ui.FACE_MEDIUM })
+                            bullet_list(mut v, "lines", c.lines.clone(), "Nothing to take away.", t)
+                            if !c.problems.is_empty() {
+                                bullet_list(mut v, "problems", c.problems.clone(), "", t)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

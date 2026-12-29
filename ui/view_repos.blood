@@ -1,0 +1,91 @@
+/// The Repos tab: the local checkouts under $PATH_CODE, their branches, and pull, commit and push.
+namespace lab_ui
+
+priv fn repo_row(mut v: ui.View<Msg>, i: u64, r: lab.repo.RepoItem, selected: bool, t: poraui.theme.Theme) {
+    v.row("repo_$i", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+        v.row("left", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            poraui.button(
+                mut v,
+                "sel",
+                r.name.clone(),
+                t,
+                poraui.Button { variant: if selected { .Secondary } else { .Ghost }, size: .Sm },
+                Msg.SelectRepo { name: r.name.clone() },
+            )
+            if !r.branch.is_empty() {
+                poraui.chip(mut v, "br", r.branch.clone(), t, poraui.Chip { color: .Default, size: .Sm })
+            }
+        }
+        poraui.chip(
+            mut v,
+            "dirty",
+            if r.dirty { "dirty" } else { "clean" },
+            t,
+            poraui.Chip { color: if r.dirty { .Warning } else { .Success }, size: .Sm },
+        )
+    }
+}
+
+priv fn repo_detail(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let name = s.selected_repo.clone()
+    if name.is_empty() {
+        poraui.text(mut v, "pick", "Choose a repository on the left.", t, poraui.Text { muted: true, width: .Fill })
+        return
+    }
+    if (s.repo_named(name)) is .Some(r) {
+        detail_line(mut v, "d_path", "Path", r.path, t)
+        detail_line(mut v, "d_branch", "Branch", if r.branch.is_empty() { "none" } else { r.branch.clone() }, t)
+        detail_line(mut v, "d_dirty", "Changes", if r.dirty { "uncommitted changes" } else { "clean" }, t)
+    }
+    v.row("git_btns", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+        poraui.button(mut v, "branches", "Branches", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.GitBranch) }, Msg.Do { op: Op.RepoBranches { name: name.clone() } })
+        poraui.button(mut v, "pull", "Pull", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.CloudDownload) }, Msg.Do { op: Op.RepoPull { name: name.clone() } })
+        poraui.button(mut v, "push", "Push", t, poraui.Button { variant: .DangerSoft, size: .Sm, icon: .Some(.CloudUpload) }, Msg.Ask { what: Confirm.PushRepo { name: name.clone() } })
+    }
+    if !s.branches.is_empty() {
+        v.row("branch_list", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            for i in 0..s.branches.len() {
+                poraui.chip(mut v, "b_$i", s.branches[i].clone(), t, poraui.Chip { color: .Default, size: .Sm })
+            }
+        }
+    }
+
+    poraui.separator(mut v, "sep", .Horizontal, t)
+    poraui.card_title(mut v, "Commit everything in ${name}", t)
+    poraui.input(mut v, "commit_in", "Commit message", s.commit_message.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "commit_message", text } })
+    let commit = Op.RepoCommit { name: name.clone(), message: s.commit_message.clone() }
+    let ok = s.problem_of(commit).is_empty()
+    poraui.button(mut v, "commit", "Commit all", t, poraui.Button { variant: .Primary, size: .Sm, disabled: !ok, icon: .Some(.GitCommitHorizontal) }, Msg.Do { op: commit })
+}
+
+pub fn draw_repos(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let shown = s.filtered_repos()
+    v.col("repos_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        poraui.search_field(
+            mut v,
+            "repo_search",
+            "Filter local repositories under ${s.paths.code}...",
+            s.repo_query.clone(),
+            t,
+            poraui.Input {},
+            { move text => Msg.SetField { field: "repo_query", text } },
+        )
+        v.row("repo_body", ui.Box { w: .Fill, gap: 12.0, align: .Start }) { mut v =>
+            poraui.card(mut v, "repo_card", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                poraui.card_title(mut v, "Repositories (${shown.len()} of ${s.repos.len()})", t)
+                v.scroll("repo_scroll", ui.Box { w: .Fill, h: .Fixed(520.0) }) { mut v =>
+                    v.col("repo_rows", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                        for i in 0..shown.len() {
+                            repo_row(mut v, i, shown[i].clone(), shown[i].name == s.selected_repo, t)
+                        }
+                    }
+                }
+            }
+            poraui.card(mut v, "repo_detail", t, poraui.Card { width: .Fill, padding: 14.0, gap: 10.0 }) { mut v =>
+                repo_detail(s.clone(), mut v)
+            }
+        }
+    }
+}

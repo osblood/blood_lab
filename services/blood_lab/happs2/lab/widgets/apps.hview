@@ -1,0 +1,28 @@
+# Apps: the Blood apps installed here, their state in hero_proc, and the old programs that can be taken away.
+component Apps(rows: [{}])
+    event dry()
+    event clean()
+    Column gap=3 width="fill"
+        Row gap=2 align=center
+            Heading "Apps"
+            Button "Preview old programs" size=sm
+                on click: emit dry()
+            Button "Take old programs away" size=sm tone=danger
+                on click: emit clean()
+        Table rows as a key=a.app search=true
+            Col "App" by=a.app
+                Text a.app mono=true
+            Col "Repo" by=a.repo
+                Text a.repo
+            Col "Service" by=a.service
+                Text a.service mono=true
+            Col "State" by=a.state filter=true
+                Text a.state
+            Col "Installed" by=a.installed
+                Text string(size(a.installed))
+            Col "Missing" by=a.missing
+                Text string(size(a.missing)) tone=(size(a.missing) > 0 ? "warning" : "mut")
+            Col "Old programs" by=a.old_programs
+                Text string(size(a.old_programs)) tone=(size(a.old_programs) > 0 ? "warning" : "mut")
+            empty
+                EmptyState "No apps are known" icon="layout_dashboard"

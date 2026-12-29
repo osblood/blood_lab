@@ -1,0 +1,21 @@
+# Build: the Blood apps this Hero builds. Check compiles nothing; Build and install takes minutes and restarts the app.
+component Build(rows: [{}], checking: bool, installing: bool)
+    event check(name: string)
+    event install(name: string)
+    Table rows as t key=t.app search=true
+        Col "App" by=t.app
+            Text t.app mono=true
+        Col "Repo" by=t.repo
+            Text t.repo
+        Col "Server" by=t.server
+            Text t.server mono=true
+        Col "Programs" by=t.binaries
+            Text string(size(t.binaries))
+        Col "" width="260px"
+            Row gap=1 align=center
+                Button "Check" size=sm disabled=checking
+                    on click: emit check(name=t.app)
+                Button "Build and install" size=sm tone=primary disabled=installing
+                    on click: emit install(name=t.app)
+        empty
+            EmptyState "No build targets" icon="play"

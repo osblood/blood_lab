@@ -1,0 +1,188 @@
+# Blood Lab: the Hero workstation. One tab for each part: services and keeps, repos, skills, secrets, build, apps and tools.
+view lab "Blood Lab"
+
+import "widgets/services"
+import "widgets/repos"
+import "widgets/skills"
+import "widgets/secrets"
+import "widgets/build"
+import "widgets/apps"
+import "widgets/tools"
+
+use blood_lab.services
+use blood_lab.repo
+use blood_lab.skills
+use blood_lab.secrets
+use blood_lab.build
+use blood_lab.apps
+use blood_lab.tools
+
+# The tab shown, and the repo directory the tools tab checks.
+state tab: string = "services" route
+state dir: string = ""
+
+# Reads: one per tab. Writes are actions below and go through the service's own methods.
+query proc = blood_lab.services.proc_status()
+query services = blood_lab.services.service_list()
+query keeps = blood_lab.services.keep_list()
+query repos = blood_lab.repo.repo_status()
+query skills = blood_lab.skills.skills_list()
+query skill_check = blood_lab.skills.skills_validate()
+query secrets = blood_lab.secrets.secrets_status()
+query keys = blood_lab.secrets.secrets_list(pattern="")
+query targets = blood_lab.build.build_list()
+query apps = blood_lab.apps.apps_list()
+query report = blood_lab.tools.tools_infocheck(dir=dir)
+    when dir != ""
+
+let svc_rows = services.?value.orValue([])
+let keep_rows = keeps.?value.orValue([])
+let repo_rows = repos.?value.orValue([])
+let skill_rows = skills.?value.orValue([])
+let key_rows = keys.?value.orValue([])
+let target_rows = targets.?value.orValue([])
+let app_rows = apps.?value.orValue([])
+let alive = proc.?value.?alive.orValue(false)
+let skill_ok = skill_check.?value.?ok.orValue(false)
+let skill_issues = skill_check.?value.?issues.orValue([])
+let secret_count = string(secrets.?value.?count.orValue(0u))
+let secret_shared = string(secrets.?value.?shared.orValue(0u))
+let secret_locked = secrets.?value.?locked.orValue(false)
+let rep_ok = report.?value.?ok.orValue(false)
+let rep_kind = report.?value.?kind.orValue("")
+let rep_passed = string(report.?value.?checks_passed.orValue(0u))
+let rep_issues = report.?value.?issues.orValue([])
+let checked = dir != "" && rep_kind != ""
+
+action svc_start(name: string) = call blood_lab.services.service_start(name=name)
+    on ok
+        reload services
+        reload proc
+        toast success ("Started " + name)
+    on err: toast danger err.message
+
+action svc_stop(name: string) = call blood_lab.services.service_stop(name=name)
+    confirm "Stop this service?"
+    on ok
+        reload services
+        reload proc
+        toast success ("Stopped " + name)
+    on err: toast danger err.message
+
+action svc_restart(name: string) = call blood_lab.services.service_restart(name=name)
+    confirm "Restart this service?"
+    on ok
+        reload services
+        reload proc
+        toast success ("Restarting " + name)
+    on err: toast danger err.message
+
+action svc_kill(name: string) = call blood_lab.services.service_kill(name=name)
+    confirm "Kill this service? It does not stop on its own."
+    on ok
+        reload services
+        reload proc
+        toast warning ("Killed " + name)
+    on err: toast danger err.message
+
+action keep_clear(service: string) = call blood_lab.services.keep_clear(service=service)
+    confirm "Remove the commit pin of this service?"
+    on ok
+        reload keeps
+        toast success "The pin is removed"
+    on err: toast danger err.message
+
+action repo_pull(name: string) = call blood_lab.repo.repo_pull(name=name)
+    on ok
+        reload repos
+        toast success result
+    on err: toast danger err.message
+
+action repo_push(name: string) = call blood_lab.repo.repo_push(name=name)
+    confirm "Push this repo to its remote?"
+    on ok
+        reload repos
+        toast success result
+    on err: toast danger err.message
+
+action skills_preview = call blood_lab.skills.skills_sync(dry_run=true)
+    on ok
+        toast success ("Would write " + string(result.total_skills) + " skills")
+    on err: toast danger err.message
+
+action skills_run = call blood_lab.skills.skills_sync(dry_run=false)
+    confirm "Write the skills to Claude and AGY now?"
+    on ok
+        reload skills
+        toast success ("Synced " + string(result.total_skills) + " skills")
+    on err: toast danger err.message
+
+action build_check(name: string) = call blood_lab.build.build_run(req={names=[name], release=false, check_only=true, install=false, restart=false, run_tests=false, pull=false})
+    on ok
+        toast (result.ok ? "Checked" : "The check failed")
+    on err: toast danger err.message
+
+action build_install(name: string) = call blood_lab.build.build_run(req={names=[name], release=false, check_only=false, install=true, restart=true, run_tests=false, pull=false})
+    confirm "Build and install this app? A running app is restarted. It takes minutes."
+    on ok
+        reload apps
+        reload proc
+        toast (result.ok ? "Built and installed" : "The build failed")
+    on err: toast danger err.message
+
+action apps_dry = call blood_lab.apps.apps_clean(req={names=[], dry=true})
+    on ok
+        toast ("Old programs found in " + string(size(result)) + " apps")
+    on err: toast danger err.message
+
+action apps_clean_now = call blood_lab.apps.apps_clean(req={names=[], dry=false})
+    confirm "Take the old programs out of hero_proc and ~/hero/bin?"
+    on ok
+        reload apps
+        reload services
+        toast success "Old programs are taken away"
+    on err: toast danger err.message
+
+Column gap=3 padding=5 width="fill"
+    PageHead "Blood Lab" sub="The Hero workstation tool in Blood. Secrets are shown by name only."
+        Badge (alive ? "hero_proc alive" : "hero_proc stopped") tone=(alive ? "success" : "danger")
+    Tabs value<=>tab
+        Tab label="Services" value="services"
+            LoadError of=services title="Could not load the services" method="blood_lab.services.service_list" retry=true
+                on retry: reload services
+            Services rows=svc_rows keeps=keep_rows alive=alive
+                on start: svc_start(name=name)
+                on stop: svc_stop(name=name)
+                on restart: svc_restart(name=name)
+                on kill: svc_kill(name=name)
+                on unpin: keep_clear(service=service)
+        Tab label="Repos" value="repos"
+            LoadError of=repos title="Could not load the repos" method="blood_lab.repo.repo_status" retry=true
+                on retry: reload repos
+            Repos rows=repo_rows
+                on pull: repo_pull(name=name)
+                on push: repo_push(name=name)
+        Tab label="Skills" value="skills"
+            LoadError of=skills title="Could not load the skills" method="blood_lab.skills.skills_list" retry=true
+                on retry: reload skills
+            Skills rows=skill_rows ok=skill_ok issues=skill_issues
+                on preview: skills_preview()
+                on sync: skills_run()
+        Tab label="Secrets" value="secrets"
+            LoadError of=keys title="Could not load the secret names" method="blood_lab.secrets.secrets_list" retry=true
+                on retry: reload keys
+            Secrets rows=key_rows count=secret_count shared=secret_shared locked=secret_locked
+        Tab label="Build" value="build"
+            LoadError of=targets title="Could not load the build targets" method="blood_lab.build.build_list" retry=true
+                on retry: reload targets
+            Build rows=target_rows checking=build_check.running installing=build_install.running
+                on check: build_check(name=name)
+                on install: build_install(name=name)
+        Tab label="Apps" value="apps"
+            LoadError of=apps title="Could not load the apps" method="blood_lab.apps.apps_list" retry=true
+                on retry: reload apps
+            Apps rows=app_rows
+                on dry: apps_dry()
+                on clean: apps_clean_now()
+        Tab label="Tools" value="tools"
+            Tools dir<=>dir checked=checked ok=rep_ok kind=rep_kind passed=rep_passed issues=rep_issues

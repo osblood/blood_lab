@@ -28,6 +28,7 @@ service SkillsService {
   description: "Multi-repo Hero + Blood skills discovery, validation, and sync."
 
   skills_list() -> [SkillItem]              # List all loaded skills across hero_skills and blood_skills.
+  skills_find(query: str) -> [SkillItem]    # Skills whose name, description or tags match the query.
   skills_validate() -> ValidationResult     # Validate all skills across active roots.
   skills_sync(dry_run: bool) -> SyncResult  # Sync skills to Claude and AGY (dry_run skips disk writes).
 }

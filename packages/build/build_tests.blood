@@ -54,13 +54,13 @@ test "one name for one thing: what is kept is a program, and no old name is in u
         // The repo name finds it, so what somebody typed before still works.
         assert lab_build.resolve_blood_app(a.repo) is .Some(_)
     }
-    assert lab_build.proc_name("hboard") == "hboard_server" && lab_build.proc_name("blood_whiteboard") == "hboard_server"
+    assert lab_build.proc_name("hboard") == "hboard" && lab_build.proc_name("blood_whiteboard") == "hboard"
     assert lab_build.proc_name("hero_router") == "hero_router" && lab_build.proc_name("hnav") == "hnav"
 }
 
 test "only plain old names may go" {
-    for n in ["", ".", "..", "../x", "a/b", "hero_navigator", "hero_proc", "hero", "hlab", "hboard_server"] { assert !lab_build.may_remove(n) }
-    assert lab_build.may_remove("blood_whiteboard") && lab_build.may_remove("bloodoffice-ui")
+    for n in ["", ".", "..", "../x", "a/b", "hero_navigator", "hero_proc", "hero", "hlab", "hboard", "hboard_ui"] { assert !lab_build.may_remove(n) }
+    assert lab_build.may_remove("blood_whiteboard") && lab_build.may_remove("hboard_server") && lab_build.may_remove("bloodoffice-ui")
 }
 
 /// A machine where only these run, without a hero_proc.
@@ -85,7 +85,7 @@ test "old programs go only when the new ones are there, and nothing uses them" {
             let r = lab_build.clean_app(p, app, false)
             assert r.problems.is_empty() && r.lines.len() == 1 && (std.sys.Fs.exists(old) ?? false)
         }
-        std.sys.write_text("${p.bin}/hboard_server", "x") ?? ()
+        std.sys.write_text("${p.bin}/hboard_ui", "x") ?? ()
         provide { Runs("$old --server\n") } {
             assert lab_build.clean_app(p, app, false).problems.len() == 1 && (std.sys.Fs.exists(old) ?? false)
         }

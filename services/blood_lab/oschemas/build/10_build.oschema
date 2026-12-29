@@ -1,0 +1,39 @@
+# blood_lab.build — native Blood builds of the Hero apps, from the repos under $PATH_CODE.
+
+BuildTarget = {
+  app: str          # the name the program has: hplanner, hbiz, ...
+  repo: str         # the repo it is built from
+  service: str      # its socket name, or "" when it has no server
+  server: str       # the program hero_proc keeps, or "" when it has none
+  binaries: [str]   # what `make install` puts in ~/hero/bin
+}
+
+BuildRequest = {
+  names: [str]      # the apps to build; empty = all
+  release: bool
+  check_only: bool  # compile nothing, check only
+  install: bool
+  restart: bool
+  run_tests: bool
+  pull: bool        # update the checkout first
+}
+
+BuildLine = {
+  app: str
+  ok: bool
+  message: str      # what was done, or the error
+  binaries: [str]   # what was installed
+}
+
+BuildResult = {
+  lines: [BuildLine]
+  ok: bool          # every app built
+}
+
+service BuildService {
+  version:     "0.1.0"
+  description: "Build the Blood apps of this Hero, install them, and restart the ones that run."
+
+  build_list() -> [BuildTarget]              # The apps that blood_lab knows how to build.
+  build_run(req: BuildRequest) -> BuildResult # Build, test and install them. Takes minutes.
+}

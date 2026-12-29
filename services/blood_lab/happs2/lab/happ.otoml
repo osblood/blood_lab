@@ -1,0 +1,19 @@
+O:
+format = "hero.happ/1"
+name   = "lab"
+id     = "hero.blood_lab"
+title  = "Blood Lab"
+line   = "Services, repos, skills, secrets, builds, apps and repo checks of this Hero."
+stage  = "test"
+entry  = "views/main.hview"
+icon   = "wrench"
+group  = "My apps"
+core   = false
+
+[needs]
+services = ["blood_lab"]
+rpc      = ["blood_lab.*"]
+streams  = []
+flows    = []
+store_mb = 1
+mutating = true

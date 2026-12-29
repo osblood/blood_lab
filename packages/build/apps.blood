@@ -26,18 +26,18 @@ pub struct BloodApp {
 pub fn known_blood_apps() -> Vec<BloodApp> {
     [
         BloodApp { app: "hoschema", repo: "blood_oschema", binaries: ["hoschema"], old: ["blood_oschema"] },
-        BloodApp { app: "hlab", repo: "blood_lab", service: "blood_lab", server: "hlab", binaries: ["hlab", "hlab_app"], old: ["blood_lab", "blood_lab_app"] },
-        BloodApp { app: "hfoundry", repo: "blood_foundry", service: "blood_foundry", server: "hfoundry", binaries: ["hfoundry", "hfoundry_app", "hfoundry_client"], old: ["blood_foundry", "blood_foundry_app", "blood_foundry_client"] },
+        BloodApp { app: "hlab", repo: "blood_lab", service: "blood_lab", server: "hlab", binaries: ["hlab", "hlab_ui"], old: ["blood_lab", "blood_lab_app", "hlab_app"] },
+        BloodApp { app: "hfoundry", repo: "blood_foundry", service: "blood_foundry", server: "hfoundry", binaries: ["hfoundry", "hfoundry_ui"], old: ["blood_foundry", "blood_foundry_app", "blood_foundry_client", "hfoundry_app", "hfoundry_client"] },
         BloodApp { app: "hnav", repo: "blood_navigator", binaries: ["hnav"], old: ["blood_navigator"] },
         BloodApp { app: "hoffice", repo: "blood_office", service: "blood_office", server: "hoffice", binaries: ["hoffice"], old: ["hoffice_cli", "bloodoffice", "bloodoffice-ui", "blood_office"] },
-        BloodApp { app: "hbiz", repo: "blood_business", service: "blood_business", server: "hbiz_server", binaries: ["hbiz", "hbiz_server"], old: ["blood_business"] },
+        BloodApp { app: "hbiz", repo: "blood_business", service: "blood_business", server: "hbiz", binaries: ["hbiz", "hbiz_ui"], old: ["blood_business", "hbiz_server"] },
         BloodApp { app: "hcommunicator", repo: "blood_communicator", service: "blood_communicator", server: "hcommunicator", binaries: ["hcommunicator", "hchat", "hmail", "hcal", "hcontacts"], old: ["blood_communicator"] },
-        BloodApp { app: "hplanner", repo: "blood_planner", service: "blood_planner", server: "hplanner_server", binaries: ["hplanner", "hplanner_server"], old: ["blood_planner"] },
-        BloodApp { app: "hcode", repo: "blood_code", service: "blood_code", server: "hcode_server", binaries: ["hcode", "hcode_server"], old: ["blood_code"] },
-        BloodApp { app: "hboard", repo: "blood_whiteboard", service: "blood_whiteboard", server: "hboard_server", binaries: ["hboard", "hboard_server"], old: ["blood_whiteboard"], aliases: ["hwhiteboard"] },
+        BloodApp { app: "hplanner", repo: "blood_planner", service: "blood_planner", server: "hplanner", binaries: ["hplanner", "hplanner_ui"], old: ["blood_planner", "hplanner_server"] },
+        BloodApp { app: "hcode", repo: "blood_code", service: "blood_code", server: "hcode", binaries: ["hcode", "hcode_ui"], old: ["blood_code", "hcode_server"] },
+        BloodApp { app: "hboard", repo: "blood_whiteboard", service: "blood_whiteboard", server: "hboard", binaries: ["hboard", "hboard_ui"], old: ["blood_whiteboard", "hboard_server"], aliases: ["hwhiteboard"] },
         BloodApp { app: "hpub", repo: "blood_publisher", service: "blood_publisher", server: "hpub", binaries: ["hpub"], old: ["blood_publisher"], aliases: ["hpublisher"] },
         // These two have no short name yet: their programs are named as their services.
-        BloodApp { app: "blood_doc_generator", repo: "blood_doc_generator", service: "blood_doc_generator", server: "blood_doc_generator", binaries: ["blood_doc_generator"] },
+        BloodApp { app: "hdocs2", repo: "blood_doc_generator", service: "blood_doc_generator", server: "hdocs2", binaries: ["hdocs2", "hdocs2_ui"], old: ["blood_doc_generator"] },
         BloodApp { app: "blood_buildmaster", repo: "blood_buildmaster", service: "blood_buildmaster", server: "blood_buildmaster", binaries: ["blood_buildmaster"] },
     ]
 }
@@ -89,6 +89,8 @@ pub struct AppState {
     pub old_programs: Vec<str>,
     /// hero_proc still has it under the name of the service.
     pub old_service: bool,
+    /// hero_proc still has it under the name of an old program, such as `hboard_server`.
+    pub old_kept: Vec<str>,
 }
 
 /// A program that is there and may be run.
@@ -103,11 +105,12 @@ priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat
 
 /// `names`: what hero_proc keeps.
 pub fn state_of(p: lab_core.Paths, a: BloodApp, names: Vec<str>) -> AppState needs { std.sys.Fs, std.sys.Net, std.sys.Unix } {
-    let s = AppState { app: a.app.clone(), repo: a.repo.clone(), service: a.service.clone(), server: a.server.clone(), state: "", installed: [], missing: [], old_programs: [], old_service: a.service != a.server && names.contains(a.service) }
+    let s = AppState { app: a.app.clone(), repo: a.repo.clone(), service: a.service.clone(), server: a.server.clone(), state: "", installed: [], missing: [], old_programs: [], old_service: a.service != a.server && names.contains(a.service), old_kept: [] }
     for b in a.binaries { if is_program("${p.bin}/$b") { s.installed.push(b.clone()) } else { s.missing.push(b.clone()) } }
     for o in a.old { if may_remove(o) && is_there("${p.bin}/$o") { s.old_programs.push(o.clone()) } }
+    for o in a.old { if o != a.service && names.contains(o) { s.old_kept.push(o.clone()) } }
     if a.server != "" {
-        let at = if names.contains(a.server) { a.server.clone() } else if s.old_service { a.service.clone() } else { "" }
+        let at = if names.contains(a.server) { a.server.clone() } else if s.old_service { a.service.clone() } else if s.old_kept.len() > 0 { s.old_kept[0].clone() } else { "" }
         s.state = if at == "" { "not kept" } else { (lab_services.service_status(p, at) catch { _ => lab_services.ServiceStatus {} }).state.clone() }
     }
     s
@@ -140,7 +143,7 @@ pub fn clean_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { s
         names = lab_services.service_names(p) catch { lab_services.ServicesError { text } => { done.problems.push("${a.app}: hero_proc does not say what it keeps, nothing is removed: $text"); return done } }
     }
     let s = state_of(p, a, names)
-    if s.old_programs.is_empty() && !s.old_service { return done }
+    if s.old_programs.is_empty() && !s.old_service && s.old_kept.is_empty() { return done }
     if !s.missing.is_empty() {
         done.lines.push("${a.app}: its old names stay, for ${std.text.join(s.missing, ", ")} is not installed yet: hlab build ${a.app}")
         return done
@@ -164,12 +167,26 @@ pub fn clean_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { s
             done.lines.push("hero_proc: ${a.service} is now ${a.server}")
         }
     }
+    // The old one stops before the new one starts: they have the same socket and the same data.
+    if !s.old_kept.is_empty() {
+        let runs = s.state == "running" || s.state == "starting"
+        for o in s.old_kept {
+            if dry { done.lines.push("would take $o out of hero_proc, for ${a.server}"); continue }
+            let _ = run_step("", "${p.bin}/hero_proc", ["service", "stop", o.clone()]) ?? ""
+            let _ = run_step("", "${p.bin}/hero_proc", ["service", "remove", o.clone()]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+            done.lines.push("hero_proc: $o is gone, it is ${a.server} now")
+        }
+        // One that is there under its new name already goes on as it is.
+        if !dry && !names.contains(a.server) {
+            let _ = run_step("", "${p.bin}/${a.server}", [if runs { "--restart" } else { "--register" }]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+        }
+    }
     let busy = running_programs() catch { BuildError { text } => { done.problems.push("${a.app}: cannot see what runs, so no program is removed: $text"); return done } }
     for o in s.old_programs {
         let path = "${p.bin}/$o"
         let kind = (std.sys.Fs.lstat(path) ?? continue).kind
         if kind != std.sys.FileKind.File && kind != std.sys.FileKind.Symlink { done.problems.push("$path is no file: it stays"); continue }
-        if busy.contains(path) && !(dry && s.old_service) { done.problems.push("$path runs now: it stays. End it, then: hlab apps clean"); continue }
+        if busy.contains(path) && !(dry && (s.old_service || !s.old_kept.is_empty())) { done.problems.push("$path runs now: it stays. End it, then: hlab apps clean"); continue }
         if dry { done.lines.push("would remove $path"); continue }
         std.sys.Fs.remove(path) catch { std.sys.IoError { kind, .. } => { done.problems.push("cannot remove $path: $kind"); continue } }
         done.lines.push("removed $path")

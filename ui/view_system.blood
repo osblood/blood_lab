@@ -1,0 +1,44 @@
+/// The System tab: what hlab is, the derived Hero paths, the shell lines that export them, and the repo finder.
+namespace lab_ui
+
+pub fn draw_system(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.col("system_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.row("kpis", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            stat_tile(mut v, "kpi_ver", Tile { title: "Version", value: s.info.version.clone(), sub: s.info.name.clone() }, .Accent, t)
+            stat_tile(mut v, "kpi_commit", Tile { title: "Commit", value: if s.info.commit.is_empty() { "dirty build" } else { s.info.commit.clone() }, sub: "the commit hlab was built from" }, .Default, t)
+            stat_tile(mut v, "kpi_blood", Tile { title: "Blood", value: s.info.blood.clone(), sub: "toolchain" }, .Default, t)
+        }
+        v.row("sys_body", ui.Box { w: .Fill, gap: 12.0, align: .Start }) { mut v =>
+            poraui.card(mut v, "paths", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                poraui.card_title(mut v, "Hero paths", t)
+                detail_line(mut v, "p_root", "root", s.paths.root.clone(), t)
+                detail_line(mut v, "p_code", "code", s.paths.code.clone(), t)
+                detail_line(mut v, "p_build", "build", s.paths.build.clone(), t)
+                detail_line(mut v, "p_var", "var", s.paths.var.clone(), t)
+                detail_line(mut v, "p_sockets", "sockets", s.paths.sockets.clone(), t)
+                detail_line(mut v, "p_bin", "bin", s.paths.bin.clone(), t)
+                detail_line(mut v, "p_cfg", "cfg", s.paths.cfg.clone(), t)
+            }
+            v.col("sys_side", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                poraui.card(mut v, "exports", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                    poraui.card_title(mut v, "Shell lines that export the paths", t)
+                    v.row("shells", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                        poraui.button(mut v, "sh_zsh", "zsh", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.PathExports { shell: "zsh" } })
+                        poraui.button(mut v, "sh_bash", "bash", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.PathExports { shell: "bash" } })
+                        poraui.button(mut v, "sh_sh", "sh", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.PathExports { shell: "sh" } })
+                    }
+                    mono_box(mut v, "exports_box", s.path_exports_text.clone(), 150.0, t)
+                }
+                poraui.card(mut v, "finder", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                    poraui.card_title(mut v, "Find a repo", t)
+                    poraui.input(mut v, "cd_in", "Part of a repo name, e.g. blood_lab", s.cd_query.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "cd_query", text } })
+                    poraui.button(mut v, "cd", "Find path", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.Search) }, Msg.Do { op: Op.CdTarget { query: s.cd_query.clone() } })
+                    if !s.cd_result.is_empty() {
+                        poraui.text(mut v, "cd_res", s.cd_result.clone(), t, poraui.Text { face: ui.FACE_MONO, width: .Fill })
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,45 @@
+/// The Tools tab: the Hero standard check of a repo (`lab tools infocheck`).
+namespace lab_ui
+
+pub fn draw_tools(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.col("tools_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        v.row("tools_bar", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+            poraui.search_field(
+                mut v,
+                "tools_dir_in",
+                "Repo folder, e.g. ~/hero/code/blood_lab (empty = the folder hlab runs in)",
+                s.tools_dir.clone(),
+                t,
+                poraui.Input {},
+                { move text => Msg.SetField { field: "tools_dir", text } },
+            )
+            poraui.button(
+                mut v,
+                "check",
+                "Check repo",
+                t,
+                poraui.Button { variant: .Primary, size: .Md, icon: .Some(.ShieldCheck) },
+                Msg.Do { op: Op.ToolsInfocheck { dir: s.tools_dir.clone() } },
+            )
+        }
+        poraui.card(mut v, "infocheck", t, poraui.Card { width: .Fill, padding: 14.0, gap: 10.0 }) { mut v =>
+            poraui.card_title(mut v, "Standard check", t)
+            if (s.infocheck.clone()) is .Some(r) {
+                poraui.chip(
+                    mut v,
+                    "verdict",
+                    if r.ok { "passes" } else { "has issues" },
+                    t,
+                    poraui.Chip { color: if r.ok { .Success } else { .Warning }, size: .Sm },
+                )
+                detail_line(mut v, "d_dir", "Repo", r.repo_dir, t)
+                detail_line(mut v, "d_kind", "Kind", r.kind, t)
+                detail_line(mut v, "d_passed", "Checks passed", "${r.checks_passed}", t)
+                bullet_list(mut v, "issues", r.issues.clone(), "No issues.", t)
+            } else {
+                poraui.text(mut v, "none", "Check a repo to see whether it meets the Hero standard.", t, poraui.Text { muted: true, width: .Fill })
+            }
+        }
+    }
+}

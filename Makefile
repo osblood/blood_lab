@@ -14,6 +14,7 @@ include lib.mk
 # CONTRACT: the folder in services/, when the service has the contract of a Rust one with another name.
 NAME     ?= $(notdir $(patsubst %/,%,$(firstword $(wildcard services/*/))))
 DIR      ?= server
+ROOT     ?= $(PKG)
 PKG      ?= $(shell sed -n 's/^ *name: "\([^"]*\)".*/\1/p' $(DIR)/package.blood | head -1)
 CONTRACT ?= $(NAME)
 SCHEMAS  ?= services/$(CONTRACT)/oschemas
@@ -58,10 +59,10 @@ stamp:
 	@cmp -s target/stamp.new $(DIR)/stamp.blood || cp target/stamp.new $(DIR)/stamp.blood
 
 build: gen ## The one binary, for debug: builds fast
-	@$(BLOOD) build --dev $(PKG).main -o target/$(NAME)
+	@$(BLOOD) build --dev $(ROOT).main -o target/$(NAME)
 
 release: gen ## The one binary, optimized
-	@$(BLOOD) build $(PKG).main -o target/$(NAME)
+	@$(BLOOD) build $(ROOT).main -o target/$(NAME)
 
 install: release ## Build and put it in ~/hero/bin
 	@# A new file, then a rename: macOS stops a program whose file is written over while it runs.

@@ -1,0 +1,179 @@
+/// PoraUI views for the `hlab_ui` window: the shell, the tabs' shared parts and the dialogs.
+/// Each tab is drawn in its own file: view_services, view_repos, view_skills, view_secrets,
+/// view_build, view_apps, view_tools and view_system.
+namespace lab_ui
+
+/// Status colour of a service state.
+pub fn status_color(state: str) -> poraui.core.Color {
+    if state == "running" { .Success }
+    else if state == "failed" { .Danger }
+    else { .Default }
+}
+
+/// The words of a stat tile: its title, its value, and what the value counts.
+pub struct Tile {
+    pub title: str
+    pub value: str
+    pub sub: str
+}
+
+pub fn stat_tile(mut v: ui.View<Msg>, key: str, tile: Tile, color: poraui.core.Color, t: poraui.theme.Theme) {
+    poraui.card(mut v, key, t, poraui.Card { width: .Fill, padding: 14.0, gap: 6.0 }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween }) { mut v =>
+            poraui.text(mut v, "title", tile.title, t, poraui.Text { muted: true, size: t.font_xs })
+            poraui.chip(mut v, "val", tile.value, t, poraui.Chip { color, size: .Sm })
+        }
+        poraui.text(mut v, "sub", tile.sub, t, poraui.Text { size: t.font_sm, face: ui.FACE_MEDIUM })
+    }
+}
+
+/// A label and its value on one line. The value takes the rest of the row and wraps.
+pub fn detail_line(mut v: ui.View<Msg>, key: str, label: str, value: str, t: poraui.theme.Theme) {
+    v.row(key, ui.Box { w: .Fill, align: .Start, gap: 10.0 }) { mut v =>
+        poraui.text(mut v, "label", label, t, poraui.Text { muted: true, size: t.font_xs })
+        poraui.text(mut v, "value", value, t, poraui.Text { width: .Fill, size: t.font_sm })
+    }
+}
+
+/// Lines of monospace text in a box of a fixed height that scrolls. Empty text says so.
+pub fn mono_box(mut v: ui.View<Msg>, key: str, text: str, height: f32, t: poraui.theme.Theme) {
+    if text.is_empty() {
+        poraui.text(mut v, "none", "Nothing to show.", t, poraui.Text { muted: true, size: t.font_xs })
+        return
+    }
+    let lines = text.split("\n")
+    v.scroll(key, ui.Box { w: .Fill, h: .Fixed(height), pad: ui.Insets.all(8.0) }) { mut v =>
+        v.col("lines", ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+            for i in 0..lines.len() {
+                poraui.text(mut v, "l_$i", lines[i], t, poraui.Text { face: ui.FACE_MONO, size: t.font_xs, width: .Fill })
+            }
+        }
+    }
+}
+
+/// A plain list of text lines, for issues and problems. Shows `none` when empty.
+pub fn bullet_list(mut v: ui.View<Msg>, key: str, items: [str], empty: str, t: poraui.theme.Theme) {
+    if items.is_empty() {
+        poraui.text(mut v, "none", empty, t, poraui.Text { muted: true, size: t.font_xs })
+    }
+    v.col(key, ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+        for i in 0..items.len() {
+            poraui.text(mut v, "item_$i", "- ${items[i]}", t, poraui.Text { width: .Fill, size: t.font_sm })
+        }
+    }
+}
+
+priv fn draw_header(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.row("header", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 12.0 }) { mut v =>
+        v.row("brand", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+            poraui.heading(mut v, "title", "blood_lab", t, .H3)
+            poraui.chip(mut v, "ver", "Blood ${s.info.blood}", t, poraui.Chip { color: .Accent, size: .Sm })
+            poraui.chip(
+                mut v,
+                "proc_badge",
+                if s.online { "hlab running" } else { "hlab not running" },
+                t,
+                poraui.Chip { color: if s.online { .Success } else { .Warning }, size: .Sm },
+            )
+            if s.online {
+                poraui.chip(
+                    mut v,
+                    "procs",
+                    if s.proc.alive { "hero_proc up" } else { "hero_proc down" },
+                    t,
+                    poraui.Chip { color: if s.proc.alive { .Success } else { .Danger }, size: .Sm },
+                )
+            }
+        }
+        v.row("actions", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+            poraui.button(
+                mut v,
+                "refresh",
+                "Refresh",
+                t,
+                poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.RefreshCw) },
+                Msg.RefreshAll,
+            )
+            poraui.button(
+                mut v,
+                "theme",
+                if s.dark { "Light" } else { "Dark" },
+                t,
+                poraui.Button { variant: .Ghost, size: .Sm, icon: .Some(if s.dark { .Sun } else { .Moon }) },
+                Msg.ToggleTheme,
+            )
+        }
+    }
+}
+
+/// Shown in place of every tab while `hlab` does not answer: how to start it.
+priv fn draw_offline(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    poraui.card(mut v, "offline", t, poraui.Card { padding: 24.0, gap: 12.0 }) { mut v =>
+        poraui.empty_state(
+            mut v,
+            "offline_state",
+            t,
+            poraui.EmptyState { title: "hlab is not running", description: NOT_RUNNING, icon: .Some(.Server), padding: 24.0 },
+        ) { mut v =>
+            poraui.button(mut v, "retry", "Try again", t, poraui.Button { variant: .Primary, size: .Md, icon: .Some(.RefreshCw) }, Msg.RefreshAll)
+        }
+    }
+}
+
+/// The confirmation of a destructive action. Nothing is called until it is confirmed.
+priv fn draw_confirm(c: Confirm, mut v: ui.View<Msg>, t: poraui.theme.Theme) {
+    poraui.alert_dialog(
+        mut v,
+        "confirm",
+        t,
+        poraui.AlertDialog { title: Confirm.title(c), detail: Confirm.detail(c), confirm: Confirm.label(c), destructive: true },
+        Msg.ConfirmNo,
+        Msg.ConfirmYes,
+    )
+}
+
+pub fn draw_app(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let tab_items: Vec<poraui.Item> = [
+        poraui.Item { key: "services", label: "Services", icon: .Some(.Server) },
+        poraui.Item { key: "repos", label: "Repos", icon: .Some(.GitBranch) },
+        poraui.Item { key: "skills", label: "Skills", icon: .Some(.BookOpen) },
+        poraui.Item { key: "secrets", label: "Secrets", icon: .Some(.Lock) },
+        poraui.Item { key: "build", label: "Build", icon: .Some(.Package) },
+        poraui.Item { key: "apps", label: "Apps", icon: .Some(.Layers) },
+        poraui.Item { key: "tools", label: "Tools", icon: .Some(.ShieldCheck) },
+        poraui.Item { key: "system", label: "System", icon: .Some(.Settings) },
+    ]
+    poraui.page(mut v, "page", t) { mut v =>
+        // The confirmation is a sibling of the layout in the stack, so it lies over the whole window.
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            v.col("shell", ui.Box { w: .Fill, h: .Fill, gap: 14.0, pad: ui.Insets.all(18.0) }) { mut v =>
+                draw_header(s.clone(), mut v)
+                poraui.tabs(mut v, "tabs", tab_items, s.tab, t, poraui.Tabs {}, { nav => Msg.SelectTab { nav } })
+                if s.notice is .Some(n) {
+                    poraui.alert(
+                        mut v,
+                        "notice",
+                        t,
+                        poraui.Alert { title: n.title.clone(), description: n.detail.clone(), color: n.color },
+                        .Some(Msg.DismissNotice),
+                    )
+                }
+                v.scroll("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    if !s.online { draw_offline(s.clone(), mut v) }
+                    else if s.tab == TAB_SERVICES { draw_services(s.clone(), mut v) }
+                    else if s.tab == TAB_REPOS { draw_repos(s.clone(), mut v) }
+                    else if s.tab == TAB_SKILLS { draw_skills(s.clone(), mut v) }
+                    else if s.tab == TAB_SECRETS { draw_secrets(s.clone(), mut v) }
+                    else if s.tab == TAB_BUILD { draw_build(s.clone(), mut v) }
+                    else if s.tab == TAB_APPS { draw_apps(s.clone(), mut v) }
+                    else if s.tab == TAB_TOOLS { draw_tools(s.clone(), mut v) }
+                    else { draw_system(s.clone(), mut v) }
+                }
+            }
+            if s.confirm is .Some(c) { draw_confirm(c, mut v, t) }
+        }
+    }
+}

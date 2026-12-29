@@ -1,0 +1,45 @@
+# Services: what hero_proc runs, with restart, stop and kill for each, and the keeps: the commit a service is pinned to.
+component Services(rows: [{}], keeps: [{}], alive: bool)
+    event start(name: string)
+    event stop(name: string)
+    event restart(name: string)
+    event kill(name: string)
+    event unpin(service: string)
+    Column gap=3 width="fill"
+        Row gap=2 align=center
+            Heading "Services"
+            Badge (alive ? "hero_proc alive" : "hero_proc is not answering") tone=(alive ? "success" : "danger")
+        Table rows as s key=s.name search=true
+            Col "Name" by=s.name
+                Text s.name mono=true
+            Col "State" by=s.state filter=true
+                Text s.state
+            Col "Restarts" by=s.restarts align=right
+                Text string(s.restarts)
+            Col "Error" by=s.error
+                Text s.error tone=danger
+            Col "" width="260px"
+                Row gap=1 align=center
+                    Button "Start" size=sm
+                        on click: emit start(name=s.name)
+                    Button "Restart" size=sm
+                        on click: emit restart(name=s.name)
+                    Button "Stop" size=sm
+                        on click: emit stop(name=s.name)
+                    Button "Kill" size=sm tone=danger
+                        on click: emit kill(name=s.name)
+            empty
+                EmptyState "No services are registered in hero_proc" icon="server"
+        Heading "Keeps" size=14
+        Table rows as k key=k.service search=true
+            Col "Service" by=k.service
+                Text k.service mono=true
+            Col "Commit" by=k.commit
+                Text k.commit mono=true size=12
+            Col "Note" by=k.note
+                Text k.note tone=mut
+            Col "" width="110px"
+                Button "Unpin" size=sm
+                    on click: emit unpin(service=k.service)
+            empty
+                EmptyState "No service is pinned to a commit"

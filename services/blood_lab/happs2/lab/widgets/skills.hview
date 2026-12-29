@@ -1,0 +1,23 @@
+# Skills: the skills of hero_skills and blood_skills, with the check of them and the sync that writes them to Claude and AGY.
+component Skills(rows: [{}], ok: bool, issues: [string])
+    event preview()
+    event sync()
+    Column gap=3 width="fill"
+        Row gap=2 align=center
+            Heading "Skills"
+            Badge (ok ? "all valid" : "has issues") tone=(ok ? "success" : "warning")
+            Button "Preview sync" size=sm
+                on click: emit preview()
+            Button "Sync" size=sm tone=primary
+                on click: emit sync()
+        for msg in issues key msg max 100
+            Text msg tone=warning
+        Table rows as s key=s.name search=true
+            Col "Name" by=s.name
+                Text s.name mono=true
+            Col "Source" by=s.source filter=true
+                Text s.source
+            Col "Description" by=s.description
+                Text s.description tone=mut
+            empty
+                EmptyState "No skills found" icon="sparkles"

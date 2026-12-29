@@ -1,0 +1,10 @@
+/// The program `hlab`: a root package. Its entry calls the server package `lab` (the server, the command line),
+/// so `lab` is a library here, and nothing that links a window is in it.
+Package {
+    name: "lab_bin"
+    entry: "lab_bin.main"
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "lab", source: .Path { path: "../server" }, allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Env, .Stdio] },
+    ]
+}

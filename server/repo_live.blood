@@ -1,0 +1,58 @@
+/// Live RPC implementation of `blood_lab.repo.RepoApi`.
+namespace lab.repo
+
+priv fn to_item(r: lab_repo.LocalRepo) -> RepoItem {
+    RepoItem { name: r.name.clone(), path: r.path.clone(), branch: r.branch.clone(), dirty: r.dirty }
+}
+
+/// The checkout of the repo `name`, found under the code folder.
+priv fn resolve_dir(paths: lab_core.Paths, name: str) -> str needs { std.sys.Fs } fails { rpcbin.Fault } {
+    let repos = lab_repo.scan_local_repos(paths.code)
+    let hit = lab_repo.resolve_unique(repos, name) catch {
+        lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text }
+    }
+    hit.path
+}
+
+pub layer RepoApi.Live(paths: lab_core.Paths): RepoApi needs { std.sys.Fs, std.sys.Process } {
+    fn repo_list() -> std.Vec<RepoItem> fails { rpcbin.Fault } {
+        let out: std.Vec<RepoItem> = []
+        for r in lab_repo.scan_local_repos(paths.code) { out.push(to_item(r)) }
+        out
+    }
+
+    fn repo_status() -> std.Vec<RepoItem> fails { rpcbin.Fault } {
+        let out: std.Vec<RepoItem> = []
+        for r in lab_repo.scan_local_repos(paths.code) { out.push(to_item(lab_repo.inspect_repo(r))) }
+        out
+    }
+
+    fn repo_path(name: str) -> str fails { rpcbin.Fault } {
+        let repos = lab_repo.scan_local_repos(paths.code)
+        let hit = lab_repo.resolve_unique(repos, name) catch {
+            lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text }
+        }
+        hit.path
+    }
+
+    fn repo_branches(name: str) -> std.Vec<str> fails { rpcbin.Fault } {
+        let dir = resolve_dir(paths, name)?
+        lab_repo.list_branches(dir) catch { lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+    }
+
+    fn repo_pull(name: str) -> str fails { rpcbin.Fault } {
+        let dir = resolve_dir(paths, name)?
+        lab_repo.run_git(dir, ["pull", "--ff-only"]) catch { lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+    }
+
+    fn repo_commit(req: RepoCommitReq) -> str fails { rpcbin.Fault } {
+        let dir = resolve_dir(paths, req.name)?
+        lab_repo.commit_repo(dir, req.message) catch { lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+        lab_repo.head_sha(dir)
+    }
+
+    fn repo_push(name: str) -> str fails { rpcbin.Fault } {
+        let dir = resolve_dir(paths, name)?
+        lab_repo.run_git(dir, ["push"]) catch { lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+    }
+}

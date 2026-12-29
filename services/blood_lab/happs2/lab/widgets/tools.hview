@@ -1,0 +1,15 @@
+# Tools: the check of one repo against the Hero standard. Type a folder; empty means the folder blood_lab runs from.
+component Tools(checked: bool, ok: bool, kind: string, passed: string, issues: [string])
+    bind dir: string = ""
+    Column gap=3 width="fill"
+        Heading "Repo check"
+        Row gap=2 align=end
+            TextInput value<=>dir placeholder="A repo folder, or empty for here" label="Folder" grow=true
+        if checked
+            Row gap=3 align=center
+                Badge (ok ? "passed" : "failed") tone=(ok ? "success" : "danger")
+                Note (kind + ", " + passed + " checks passed")
+            for msg in issues key msg max 200
+                Text msg tone=warning
+        else
+            EmptyState "Check a repo: the standard files, the toolchain and services/" icon="terminal"

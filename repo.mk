@@ -1,18 +1,21 @@
 # blood_lab-specific settings for the standard Blood Makefile.
+# Two programs: hlab (the server and the command line, in server/) and hlab_ui (the window only, in ui/).
 NAME     := hlab
 CONTRACT := blood_lab
-DIR      := cli
+DIR      := server
 PKG      := lab
+# The root package of the program (bin/): the server package is a library under it.
+ROOT     := lab_bin
 BIN      := $(or $(PATH_BIN),$(HOME)/hero/bin)
 
-##@ Desktop UI (PoraUI)
-.PHONY: app install-app
-app: libs ## Build the native PoraUI desktop console in target/hlab_app
+##@ Window (PoraUI)
+.PHONY: ui install-ui
+ui: libs ## Build the window hlab_ui in target/ (it never starts the server)
 	@mkdir -p target
-	@$(BLOOD) build lab_app.main -o target/hlab_app.new && mv -f target/hlab_app.new target/hlab_app
+	@$(BLOOD) build lab_ui.main -o target/hlab_ui.new && mv -f target/hlab_ui.new target/hlab_ui
 
-# `make install` puts both there.
-install: install-app
+# `make install` puts both programs in $(BIN).
+install: install-ui
 
-install-app: app ## Build and install hlab_app into $(BIN)
-	@mkdir -p $(BIN) && cp target/hlab_app $(BIN)/hlab_app.new && mv -f $(BIN)/hlab_app.new $(BIN)/hlab_app
+install-ui: ui ## Build and install hlab_ui into $(BIN)
+	@mkdir -p $(BIN) && cp target/hlab_ui $(BIN)/hlab_ui.new && mv -f $(BIN)/hlab_ui.new $(BIN)/hlab_ui

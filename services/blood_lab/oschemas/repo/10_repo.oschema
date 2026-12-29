@@ -1,4 +1,4 @@
-# blood_lab.repo — local repo discovery and git status.
+# blood_lab.repo — local repo discovery, git status, and the git steps people do by hand.
 
 RepoItem = {
   name: str
@@ -7,11 +7,20 @@ RepoItem = {
   dirty: bool
 }
 
+RepoCommitReq = {
+  name: str
+  message: str
+}
+
 service RepoService {
   version:     "0.1.0"
-  description: "Local git repository discovery and status under $PATH_CODE."
+  description: "Local git repositories under $PATH_CODE: discovery, status, pull, commit and push."
 
-  repo_list() -> [RepoItem]        # List local git checkouts under $PATH_CODE.
-  repo_status() -> [RepoItem]      # Inspect branch and dirty state of every local repo.
-  repo_path(name: str) -> str      # Resolve a unique repo name or substring to its path.
+  repo_list() -> [RepoItem]                    # List local git checkouts under $PATH_CODE.
+  repo_status() -> [RepoItem]                  # Inspect branch and dirty state of every local repo.
+  repo_path(name: str) -> str                  # Resolve a unique repo name or substring to its path.
+  repo_branches(name: str) -> [str]            # The branches of a local repo.
+  repo_pull(name: str) -> str                  # Pull the repo; returns what git said.
+  repo_commit(req: RepoCommitReq) -> str       # Commit everything in the repo with the message; returns the commit.
+  repo_push(name: str) -> str                  # Push the repo; returns what git said.
 }

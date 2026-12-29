@@ -1,0 +1,10 @@
+/// Live RPC implementation of `blood_lab.tools.ToolsApi`: the Hero-standard check of a repo.
+namespace lab.tools
+
+pub layer ToolsApi.Live: ToolsApi needs { std.sys.Fs } {
+    fn tools_infocheck(dir: str) -> InfoCheckReport fails { rpcbin.Fault } {
+        let at = if dir == "" { "." } else { dir.clone() }
+        let r = lab_services.infocheck(at)
+        InfoCheckReport { repo_dir: r.repo_dir.clone(), ok: r.ok, kind: r.kind.clone(), checks_passed: r.checks_passed, issues: r.issues.clone() }
+    }
+}

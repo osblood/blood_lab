@@ -1,0 +1,21 @@
+# Repos: the local checkouts under the code folder, with pull and push for each.
+component Repos(rows: [{}])
+    event pull(name: string)
+    event push(name: string)
+    Table rows as r key=r.name search=true
+        Col "Repo" by=r.name
+            Text r.name mono=true
+        Col "Branch" by=r.branch filter=true
+            Text r.branch
+        Col "State" by=r.dirty
+            Badge (r.dirty ? "changes" : "clean") tone=(r.dirty ? "warning" : "success")
+        Col "Path" by=r.path
+            Text r.path mono=true size=12
+        Col "" width="170px"
+            Row gap=1 align=center
+                Button "Pull" size=sm
+                    on click: emit pull(name=r.name)
+                Button "Push" size=sm
+                    on click: emit push(name=r.name)
+        empty
+            EmptyState "No local repos under the code folder" icon="folder"
