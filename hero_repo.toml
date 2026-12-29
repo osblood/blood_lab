@@ -10,10 +10,12 @@ forge_repo_branch = "development"
 
 [[services]]
 name        = "blood_lab"
+path        = "services/blood_lab"
 display     = "Blood Lab"
 description = "The Hero workstation CLI and RPC server in Blood."
 status      = "construction"
 purpose     = ["cli", "daemon"]
+sockets     = []
 
 [[services.binaries]]
 name        = "hlab"

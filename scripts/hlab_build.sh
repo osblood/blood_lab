@@ -278,7 +278,11 @@ ensure_repo() {
         say "Cloning $url (branch $HLAB_REF) into $dir..."
         # In a folder beside it first: a clone that breaks off leaves no half repo behind.
         local part="$dir.hlab_build_$$"
-        if ! run_git_net clone --branch "$HLAB_REF" "$url" "$part"; then
+        local clone_args=(clone --branch "$HLAB_REF")
+        if [ "$repo" = "poraui" ]; then
+            clone_args+=(--depth 1)
+        fi
+        if ! run_git_net "${clone_args[@]}" "$url" "$part"; then
             rm -rf "${part:?}"
             die "cannot clone $url (branch $HLAB_REF)"
         fi
@@ -345,6 +349,9 @@ ensure_blood_toolchain() {
 
     # Defensive post-install verification: must match exact version.
     export PATH="$BLOOD_LINK:$PATH"
+    if ! has_cmd clang && [ -x "${BLOOD_UI_HOME:-$HOME/.local/blood-ui}/bin/ui-clang" ]; then
+        export BLOOD_CC="${BLOOD_CC:-${BLOOD_UI_HOME:-$HOME/.local/blood-ui}/bin/ui-clang}"
+    fi
     have_version=$(blood_version_installed)
     [ "$have_version" = "$want_version" ] || die "Blood version mismatch after setup: expected '$want_version', got '${have_version:-none}'"
     ok "Blood $have_version verified at $BLOOD_LINK/blood"

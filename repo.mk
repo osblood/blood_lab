@@ -12,7 +12,7 @@ BIN      := $(or $(PATH_BIN),$(HOME)/hero/bin)
 .PHONY: ui install-ui
 ui: libs ## Build the window hlab_ui in target/ (it never starts the server)
 	@mkdir -p target
-	@$(BLOOD) build lab_ui.main -o target/hlab_ui.new && mv -f target/hlab_ui.new target/hlab_ui
+	@$(BLOOD_LIB)/scripts/build_window.py lab_ui.main target/hlab_ui.new && mv -f target/hlab_ui.new target/hlab_ui
 
 # `make install` puts both programs in $(BIN).
 install: install-ui
