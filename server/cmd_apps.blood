@@ -197,7 +197,7 @@ priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool) -> u8
             .Ok(r) => command_line.say("${if r.pushed { "✓" } else { " " }} ${lab_core.pad_right(name, 20)} ${r.summary}"),
             .Err(lab_repo.RepoError { text }) => {
                 std.sys.Stdio.eprintln("✗ $name: $text")
-                // The others name a commit of these.
+                // The others are built with the newest of these.
                 if name == "poraui" || name == "blood_lib" { return 1 }
                 bad.push(name.clone())
             },

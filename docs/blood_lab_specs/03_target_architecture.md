@@ -11,7 +11,6 @@ blood_lab/
 ├── Makefile                    # Standard Blood Makefile (from blood_makefile)
 ├── repo.mk                     # Repo-specific targets (oschema gen, UI build)
 ├── lib.mk                      # Mirror sync from ../blood_lib (from blood_lib)
-├── lib.rev                     # Pinned blood_lib commit
 ├── lib/                        # Git-ignored mirror of blood_lib packages used
 ├── services/
 │   └── blood_lab/

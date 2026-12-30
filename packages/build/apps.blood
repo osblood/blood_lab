@@ -42,7 +42,7 @@ pub fn known_blood_apps() -> Vec<BloodApp> {
     ]
 }
 
-/// All our Blood repos, in the order to push them: `lib.rev` of the others names a commit of blood_lib that must be there.
+/// All our Blood repos, in the order to push them: the build farm builds the others with the newest poraui and blood_lib, so those are there first.
 pub fn known_blood_repos() -> Vec<str> {
     let all: Vec<str> = ["poraui", "blood_lib"]
     for a in known_blood_apps() { all.push(a.repo.clone()) }

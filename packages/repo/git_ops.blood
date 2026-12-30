@@ -139,8 +139,8 @@ pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { s
         let files = status.trim().lines().len()
         return PushReport { repo: dir.clone(), branch, committed: false, pushed: false, head: head_sha(dir), summary: "would push: $files changed file(s), ${if is_new { "a new branch" } else { "${ahead(dir, "HEAD", there)?} commit(s), ${ahead(dir, there, "HEAD")?} behind" }}${if unsaid { "; needs -m MESSAGE" } else { "" }}${if dirty { "\n${status.trim_end()}" } else { "" }}" }
     }
-    // Which commit of blood_lib it was made with. That one must be pushed.
-    if std.sys.Fs.exists("$dir/lib.rev") ?? false { pin_libs(dir)? }
+    // It is built with the newest blood_lib, by the farm too: what it was made with here must be pushed.
+    if std.sys.Fs.exists("$dir/lib.mk") ?? false { libs_pushed(dir)? }
     let committed = commit_repo(dir, opts.message)?
     if !is_new && ahead(dir, there, "HEAD")? > 0 {
         let _ = run_git(dir, ["merge", "--no-edit", there.clone()]) catch { RepoError { text } => {
@@ -156,9 +156,9 @@ pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { s
     PushReport { repo: dir.clone(), branch: branch.clone(), committed, pushed: true, head: sha.clone(), summary: "pushed $branch ($sha)" }
 }
 
-priv fn pin_libs(dir: str) needs { std.sys.Process } fails { RepoError } {
-    let out = std.sys.Process.run_status(std.sys.Command { args: ["--no-print-directory", "-C", dir.clone(), "libs", "libs-pin"], timeout_ns: 600_000_000_000, ..std.sys.command("make") }) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run make: $kind" } }
-    if !(out.status is .Code(0)) { fail RepoError { text: "the libraries of $dir cannot be pinned: ${"${out.stdout}${out.stderr}".trim()}" } }
+priv fn libs_pushed(dir: str) needs { std.sys.Process } fails { RepoError } {
+    let out = std.sys.Process.run_status(std.sys.Command { args: ["--no-print-directory", "-C", dir.clone(), "libs", "libs-pushed"], timeout_ns: 600_000_000_000, ..std.sys.command("make") }) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run make: $kind" } }
+    if !(out.status is .Code(0)) { fail RepoError { text: "the libraries of $dir are not those of the Forge: ${"${out.stdout}${out.stderr}".trim()}" } }
 }
 
 /// Clone a Forgejo repo (`org/name` or full URL) into `$code_root/<name>`.
