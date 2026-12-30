@@ -3,7 +3,7 @@
 namespace lab
 
 /// Commands of `lab` that are not here, so that who types one is told where it is.
-priv const ONLY_LAB: str = "bf blueprint builder check do flow forge install kimi registry release rust-builder self status test tui update user"
+priv const ONLY_LAB: str = "bf blueprint builder check do flow forge kimi registry release rust-builder self status test tui user"
 
 priv fn help_of(cmd: str) -> Option<str> {
     match cmd {
@@ -55,7 +55,8 @@ priv fn help_of(cmd: str) -> Option<str> {
   delete ORG/NAME --remote --yes      on the Forge; it cannot be undone
   Also in lab: merge, copy, rename, worktree, delete --local, pull --force and branch --all."),
         "build" => .Some("hlab build [NAME[,NAME]... | --all] [OPTIONS]        without a NAME: the repo you are in
-  Builds Blood repos, always on this machine. Rust repos: lab build.
+  Builds Blood repos, always on this machine. Rust repos: lab build. NAME: an app, a repo, a path, or a
+  deployment (hlab deployments), and then all its apps.
   Alone it builds in target/ and changes nothing else:
   --install            also put the programs in ~/hero/bin
   --start              install, and start the service when it does not run
@@ -75,6 +76,27 @@ priv fn help_of(cmd: str) -> Option<str> {
   list [NAME...] [--json]             the Blood apps: what is installed, what runs
   names
   clean [NAME...] [--dry-run]         take old programs, and old names in hero_proc, away"),
+        "deployments" => .Some("hlab deployments [NAME]
+  Without a NAME: the named sets of apps. With one: is each member here, and does it say that it is well?
+  0 when all is, 3 when not. Those of servers (operator, hub, depot, ...) are in lab: lab service deployments"),
+        "install" => .Some("hlab install [DEPLOYMENT | APP...] [--pull] [--no-start] [--dry-run]      the usual one: ${lab_build.USUAL}
+  Gets each repo that is not here, builds what is not the newest, installs it, starts its service, and asks at the
+  end whether all are well. A service that runs is restarted when its program is a new one. Again: only what is
+  missing or old. `all` is the deployment developer.
+  -u, --pull           update the checkouts first; one with work of its own stays as it is
+  --no-start           start nothing that does not run
+  --dry-run            only say what would be done
+  What is not in Blood yet (hero_router, hero_reflex) lab installs, when it is not here. base, rust, mbx and
+  the other tools: lab install."),
+        "update" => .Some("hlab update [DEPLOYMENT | APP...] [--dry-run]
+  Brings up to date what is installed: hlab first, then each app that has something new, by itself or in the
+  libraries. Its service is restarted when it runs, and what does not run is not started.
+  --no-self            not hlab and the libraries
+  --dry-run            only say what would be done
+  What is from Rust: lab service core update."),
+        "reset" => .Some("hlab reset [DEPLOYMENT | APP...] [--yes] [--dry-run]
+  Stops the Blood apps, takes them out of hero_proc and removes their programs. Without --yes it only shows what
+  would go. Stays: hlab, all data, the checkouts, and what is from Rust. Back again: hlab install"),
         "service" | "services" => .Some("hlab service NAME[,NAME...] VERB        also --VERB, and VERB NAME
   Any service of hero_proc, and the Blood apps by any of their names.
   status [--json]      the usual one: 0 it runs, 3 it does not (lab without a verb starts it)
@@ -114,7 +136,7 @@ priv fn show_help(cmd: str) -> u8 needs { std.sys.Stdio } {
 priv fn no_command(cmd: str) -> u8 needs { std.sys.Stdio } {
     let words = std.text.split_whitespace(ONLY_LAB)
     std.sys.Stdio.eprintln(
-        if cmd == "self" || cmd == "update" { "hlab has no `$cmd`. It is built from its repo: hlab build hlab --pull --install" }
+        if cmd == "self" { "hlab has no `self`: hlab update hlab" }
         else if words.contains(cmd) { "hlab has no `$cmd`: it is in lab, see: lab $cmd --help" }
         else { "hlab does not know `$cmd`, see: hlab --help" })
     2

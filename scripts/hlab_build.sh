@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 #
-# Bootstrap Blood, build `hlab` (blood_lab) from source, and install all known
-# Blood Hero binaries into ~/hero/bin. Then it takes away what is left of their old names: the
-# programs (blood_whiteboard, bloodoffice, ...) and their entries in hero_proc.
+# Brings a machine to `hlab`: the language Blood, the repos that hlab is built from, and hlab itself in
+# ~/hero/bin. All the rest is done by hlab, and this script ends with it: `hlab install`.
 #
-# It can be run again at any time. It never throws work away, never removes an old program before
-# the new one is there and hero_proc uses it, and never touches data.
+# It can be run again at any time. It never throws work away and never touches data.
 #
 #   curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash
-#   bash <blood_lab>/scripts/hlab_build.sh [OPTIONS]
+#   ... | bash -s -- core                       # another deployment, or some apps
+#   bash <blood_lab>/scripts/hlab_build.sh [OPTIONS] [DEPLOYMENT | APP...]
+#
+# Where the Forge asks for a login, it takes the first of: FORGE_KEY=<token>, the token that `lab` has here, and
+# the login of git.
 #
 # Sibling to hero_lab/scripts/lab_build.sh for the Blood ecosystem.
 # -E so the ERR trap is inherited by every function, not just the top level.
@@ -27,17 +29,14 @@ PATH_CODE="${PATH_CODE:-$PATH_ROOT/code}"
 BLOOD_LINK="${BLOOD_LINK:-$HOME/.local/blood}"
 NET_TIMEOUT="${NET_TIMEOUT:-30}"
 
-# Which apps there are, and their order, only hlab knows: `hlab apps names`.
+# Which apps and deployments there are, only hlab knows: `hlab deployments`.
 
 ONLY_HLAB=0
 DRY_RUN=0
 FORCE=0
-PULL_APPS=0
-CONTINUE_ON_ERROR=0
-CLEAN=1
-RESTART=0
 LOCK=""
-CUSTOM_APPS=""
+WANTED=()
+FOR_HLAB=()
 STEP="starting up"
 DIED=0
 
@@ -79,26 +78,23 @@ take_lock() {
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") [OPTIONS]
+Usage: $(basename "$0") [OPTIONS] [DEPLOYMENT | APP...]
 
-Defensively bootstrap the Blood toolchain, clone/update blood_lab, compile hlab,
-use hlab to build & install all known Blood Hero binaries into \$PATH_BIN, and take
-away what is left of their old names.
+Brings this machine to hlab, and then runs: hlab install [DEPLOYMENT | APP...]
+Without a name that is the usual deployment. Which there are: hlab deployments
 
 Options:
-  --branch <NAME>       Git branch to use (default: $HLAB_REF)
-  --only-hlab           Stop after building and installing hlab
-  --apps "<A B ...>"    Space-separated list of apps to install (default: all known Blood apps)
-  --pull                Fast-forward existing app repos before building
+  --branch <NAME>       Git branch to use for hlab (default: $HLAB_REF)
+  --only-hlab           Stop when hlab is there
+  --pull                Also fast-forward the repos of the apps
+  --no-start            Install the apps, and start nothing
   --force               Take the state of the Forge for blood_lab/blood_lib/blood_oschema/poraui. Local work
                         there is kept: changes in \`git stash\`, commits on a branch hlab_build_kept_<time>
-  --restart             Restart the services that run, so that they use the new programs
-  --no-clean            Leave old programs and old names in hero_proc
-  --continue-on-error   Keep building remaining apps if one fails
   --dry-run             Print planned actions without modifying anything
   -h, --help            Show this help
 
 Environment:
+  FORGE_KEY   Token of the Forge, for when a repo is private (default: the login that is here)
   FORGE_URL   Forge base URL (default: https://forge.ourworld.tf)
   HLAB_REF    Default git branch (default: development)
   PATH_ROOT   Hero root directory (default: \$HOME/hero)
@@ -116,25 +112,25 @@ parse_args() {
                 HLAB_REF="$2"; shift 2 ;;
             --only-hlab)
                 ONLY_HLAB=1; shift ;;
-            --apps)
-                [ $# -ge 2 ] || die "--apps requires a space-separated list"
-                CUSTOM_APPS="$2"; shift 2 ;;
-            --pull)
-                PULL_APPS=1; shift ;;
+            --pull|--no-start)
+                FOR_HLAB+=("$1"); shift ;;
             --force)
                 FORCE=1; shift ;;
-            --restart)
-                RESTART=1; shift ;;
-            --no-clean)
-                CLEAN=0; shift ;;
-            --continue-on-error)
-                CONTINUE_ON_ERROR=1; shift ;;
             --dry-run)
                 DRY_RUN=1; shift ;;
             -h|--help)
                 usage; exit 0 ;;
-            *)
+            # From when this script installed the apps itself.
+            --apps)
+                [ $# -ge 2 ] || die "--apps requires a space-separated list"
+                # shellcheck disable=SC2206
+                WANTED+=($2); shift 2 ;;
+            --restart|--no-clean|--continue-on-error)
+                warn "$1 is not needed any more: hlab install does this by itself"; shift ;;
+            -*)
                 die "unknown argument: $1 (use --help)" ;;
+            *)
+                WANTED+=("$1"); shift ;;
         esac
     done
 }
@@ -189,6 +185,9 @@ preflight() {
         [ "${clang_major:-0}" -ge 17 ] || die "Apple Clang 17+ (Xcode CLT 16.3+) required (found ${clang_major:-none}); run: xcode-select --install"
         ok "macOS $(sw_vers -productVersion) arm64, Apple Clang $clang_major"
     elif [ "$os" = "Linux" ]; then
+        # Said now, and not after ten minutes of downloads: these two are the only ones that need sudo.
+        { [ -e /usr/include/stdio.h ] && compgen -G '/usr/lib/gcc/*/*/crtbegin.o' >/dev/null; } ||
+            die "the files of the C library are not here: sudo apt-get install libc6-dev gcc"
         ok "Linux ($arch) host tools present"
     else
         die "unsupported OS: $os (Blood supports macOS arm64 and Linux)"
@@ -199,10 +198,31 @@ preflight() {
 # Step 2: Clone or update a repo defensively onto $HLAB_REF
 # ---------------------------------------------------------------------------
 
+# The token for git, when there is one. It stays in the environment of this script and what it starts: never in an
+# argument, an address or a file, where others could read it.
+find_login() {
+    STEP="look for a login of the Forge"
+    [[ "$FORGE_URL" = https://* ]] || return 0
+    if [ -z "${FORGE_KEY:-}" ] && [ -x "$HOME/.local/bin/lab" ]; then
+        FORGE_KEY=$("$HOME/.local/bin/lab" secrets get FORGE_TOKEN 2>/dev/null </dev/null || true)
+    fi
+    case "${FORGE_KEY:-}" in
+        *[[:space:]]*) die "FORGE_KEY is no token: it has a space or a line end in it" ;;
+        "") say "No token (FORGE_KEY) found; git uses the login it has" ;;
+        *)  export FORGE_KEY; ok "a token for $FORGE_URL is here" ;;
+    esac
+}
+
 run_git_net() {
+    local login=()
+    # Only for our Forge: git asks this helper for no other address.
+    if [ -n "${FORGE_KEY:-}" ]; then
+        # shellcheck disable=SC2016
+        login=(-c "credential.$FORGE_URL.helper=" -c "credential.$FORGE_URL.helper=!f() { [ \"\$1\" != get ] || printf 'username=oauth2\\npassword=%s\\n' \"\$FORGE_KEY\"; }; f")
+    fi
     # Prevent git from hanging on interactive credential prompts or stalled TCP.
     GIT_TERMINAL_PROMPT=0 \
-    git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime="$NET_TIMEOUT" "$@"
+    git ${login[@]+"${login[@]}"} -c http.lowSpeedLimit=1000 -c http.lowSpeedTime="$NET_TIMEOUT" "$@"
 }
 
 ensure_repo() {
@@ -284,7 +304,7 @@ ensure_repo() {
         fi
         if ! run_git_net "${clone_args[@]}" "$url" "$part"; then
             rm -rf "${part:?}"
-            die "cannot clone $url (branch $HLAB_REF)"
+            die "cannot clone $url (branch $HLAB_REF). Is it private? See FORGE_KEY in --help"
         fi
         mv "$part" "$dir"
         ok "cloned $repo at $(git -C "$dir" rev-parse --short HEAD)"
@@ -386,97 +406,8 @@ build_and_install_hlab() {
 }
 
 # ---------------------------------------------------------------------------
-# Step 5: Use hlab to build & install all known Blood binaries
+# Step 5: the rest is for hlab
 # ---------------------------------------------------------------------------
-
-install_known_apps() {
-    STEP="install known Blood binaries via hlab"
-    if [ "$ONLY_HLAB" -eq 1 ]; then
-        say "--only-hlab set; skipping remaining Blood apps"
-        return 0
-    fi
-
-    local apps=()
-    if [ -n "$CUSTOM_APPS" ]; then
-        # shellcheck disable=SC2206
-        apps=($CUSTOM_APPS)
-    else
-        # hlab itself is there already. In a dry run on a new machine there is no hlab to ask.
-        local names
-        names=$("$PATH_BIN/hlab" apps names 2>/dev/null || true)
-        if [ -z "$names" ]; then
-            [ "$DRY_RUN" -eq 1 ] || die "hlab does not say which apps there are"
-            say "[dry-run] build and install all apps that hlab knows"
-            return 0
-        fi
-        # shellcheck disable=SC2206
-        apps=($(printf '%s\n' "$names" | grep -vx hlab))
-    fi
-
-    local extra_flags=(--install)
-    if [ "$PULL_APPS" -eq 1 ]; then extra_flags+=(--pull); else extra_flags+=(--no-pull); fi
-
-    local passed=()
-    local failed=()
-    local app
-    # A wrong name is said before an hour of building, not after it.
-    if [ -n "$CUSTOM_APPS" ] && "$PATH_BIN/hlab" apps names >/dev/null 2>&1; then
-        "$PATH_BIN/hlab" apps list "${apps[@]}" >/dev/null || die "not all of these are Blood apps: $CUSTOM_APPS"
-    fi
-    for app in "${apps[@]}"; do
-        STEP="hlab build $app --install"
-        # Only what runs is restarted: nothing is started that was not wanted here.
-        local again=()
-        if [ "$RESTART" -eq 1 ] && "$PATH_BIN/hlab" service status "$app" >/dev/null 2>&1; then again=(--restart); fi
-        if [ "$DRY_RUN" -eq 1 ]; then
-            say "[dry-run] $PATH_BIN/hlab build $app ${extra_flags[*]} ${again[*]:-}"
-            passed+=("$app")
-            continue
-        fi
-        say "Building & installing $app via hlab..."
-        if "$PATH_BIN/hlab" build "$app" "${extra_flags[@]}" ${again[@]+"${again[@]}"}; then
-            ok "$app installed"
-            passed+=("$app")
-        else
-            warn "failed to build/install $app"
-            failed+=("$app")
-            if [ "$CONTINUE_ON_ERROR" -eq 0 ]; then
-                die "stopping on $app failure (re-run with --continue-on-error to build remaining apps)"
-            fi
-        fi
-    done
-
-    STEP="summary"
-    say "------------------------------------------------------------"
-    say "Summary: ${#passed[@]} succeeded, ${#failed[@]} failed"
-    if [ ${#passed[@]} -gt 0 ]; then
-        say "  installed: ${passed[*]}"
-    fi
-    if [ ${#failed[@]} -gt 0 ]; then
-        warn "  failed:    ${failed[*]}"
-        return 1
-    fi
-}
-
-# ---------------------------------------------------------------------------
-# Step 6: take away the old names
-# ---------------------------------------------------------------------------
-
-clean_old() {
-    STEP="take away old programs and old names in hero_proc"
-    [ "$CLEAN" -eq 1 ] || { say "--no-clean set; old names stay"; return 0; }
-    if [ "$DRY_RUN" -eq 1 ]; then
-        if [ -x "$PATH_BIN/hlab" ] && "$PATH_BIN/hlab" apps names >/dev/null 2>&1; then
-            "$PATH_BIN/hlab" apps clean --dry-run || true
-        else
-            say "[dry-run] $PATH_BIN/hlab apps clean"
-        fi
-        return 0
-    fi
-    # hlab looks at each one: is the new one there, does hero_proc use it, does the old one still run?
-    if "$PATH_BIN/hlab" apps clean; then ok "nothing is left of the old names of what is installed"
-    else warn "some old names stay, for the reasons above. Again later: hlab apps clean"; fi
-}
 
 advise_path() {
     case ":$PATH:" in
@@ -490,18 +421,29 @@ main() {
     check_folders
     preflight
     take_lock
+    find_login
     ensure_repo "blood_lib"
     ensure_repo "poraui"
     ensure_repo "blood_oschema"
     ensure_repo "blood_lab"
     ensure_blood_toolchain
     build_and_install_hlab
-    local code=0
-    install_known_apps || code=1
-    clean_old
     advise_path
-    [ "$code" -eq 0 ] || { DIED=1; STEP="summary"; warn "not all apps are installed, see above"; exit 1; }
-    ok "Blood workstation bootstrap complete."
+    if [ "$ONLY_HLAB" -eq 1 ]; then ok "hlab is there. The rest: hlab install"; return 0; fi
+
+    STEP="hlab install"
+    local ask=(install ${WANTED[@]+"${WANTED[@]}"} ${FOR_HLAB[@]+"${FOR_HLAB[@]}"})
+    if [ "$DRY_RUN" -eq 1 ]; then
+        # On a new machine there is no hlab to ask yet, and an old one does not know `install`.
+        if [ -x "$PATH_BIN/hlab" ] && "$PATH_BIN/hlab" help install >/dev/null 2>&1; then "$PATH_BIN/hlab" "${ask[@]}" --dry-run
+        else say "[dry-run] $PATH_BIN/hlab ${ask[*]}"; fi
+        return 0
+    fi
+    say "hlab does the rest: hlab ${ask[*]}"
+    local code=0
+    "$PATH_BIN/hlab" "${ask[@]}" || code=$?
+    [ "$code" -eq 0 ] || { DIED=1; warn "not all is well, see above. Again: hlab ${ask[*]}"; exit "$code"; }
+    ok "All is there."
 }
 
 # Nothing here asks anything, and with `curl | bash` the input is this script.

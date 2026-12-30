@@ -20,6 +20,8 @@ pub struct BloodApp {
     pub aliases: Vec<str> = [],
     pub org: str = "blood_code",
     pub branch: str = "development",
+    /// It stands beside a Rust service that does the work now: it is installed, and nothing starts it unasked.
+    pub standby: bool = false,
 }
 
 /// In the order to install them: what others use comes first. The same as skill blood_apps.
@@ -36,9 +38,12 @@ pub fn known_blood_apps() -> Vec<BloodApp> {
         BloodApp { app: "hcode", repo: "blood_code", service: "blood_code", server: "hcode", binaries: ["hcode", "hcode_ui"], old: ["blood_code", "hcode_server"] },
         BloodApp { app: "hboard", repo: "blood_whiteboard", service: "blood_whiteboard", server: "hboard", binaries: ["hboard", "hboard_ui"], old: ["blood_whiteboard", "hboard_server"], aliases: ["hwhiteboard"] },
         BloodApp { app: "hpub", repo: "blood_publisher", service: "blood_publisher", server: "hpub", binaries: ["hpub"], old: ["blood_publisher"], aliases: ["hpublisher"] },
-        // These two have no short name yet: their programs are named as their services.
         BloodApp { app: "hdocs", repo: "blood_doc_generator", service: "blood_doc_generator", server: "hdocs", binaries: ["hdocs", "hdocs_ui"], old: ["hdocs2", "hdocs2_ui", "blood_doc_generator"] },
+        // These two have no short name yet: their programs are named as their services.
+        BloodApp { app: "blood_agent", repo: "blood_agent", service: "blood_agent", server: "blood_agent", binaries: ["blood_agent"] },
         BloodApp { app: "blood_buildmaster", repo: "blood_buildmaster", service: "blood_buildmaster", server: "blood_buildmaster", binaries: ["blood_buildmaster"] },
+        BloodApp { app: "hreflex", repo: "blood_reflex", service: "blood_reflex", server: "hreflex", binaries: ["hreflex"], standby: true },
+        BloodApp { app: "hrouter", repo: "blood_router", service: "blood_router", server: "hrouter", binaries: ["hrouter"], standby: true },
     ]
 }
 
@@ -47,9 +52,7 @@ pub fn known_blood_repos() -> Vec<str> {
     let all: Vec<str> = ["poraui", "blood_lib"]
     for a in known_blood_apps() { all.push(a.repo.clone()) }
     // Without a program: skills, manuals, and a specification.
-    all.push("blood_skills")
-    all.push("blood_agent")
-    all.push("blood_home")
+    for r in ["blood_skills", "blood_home", "blood_release", "blood_freeflow"] { all.push(r.clone()) }
     all
 }
 

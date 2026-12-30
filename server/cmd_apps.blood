@@ -126,7 +126,7 @@ priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask:
         let word = if app is .Some(a) { a.app.clone() } else { std.sys.Stdio.eprintln("✗ $name: --fast is for the Blood apps; installed, not restarted"); return false }
         if one_service(p, "restart", word, false) != 0 { return false }
     }
-    if app is .Some(a) && target == "install" { return cleaned(p, a, false) }
+    if app is .Some(a) && target == "install" { lab_build.note_installed(p, a); return cleaned(p, a, false) }
     if target != "check" && !lab_build.is_library(at) { command_line.say("✓ built $name in $at/target (--install puts it in ${p.bin})") }
     true
 }
@@ -167,6 +167,17 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     } else {
         if targets.is_empty() { targets.push(".") }
         for t in targets {
+            // A deployment: its apps, one after the other. What is from Rust, lab builds.
+            let set = lab_build.members_of(t)
+            if !set.is_empty() {
+                for n in set {
+                    let .Some(.App { app }) = lab_build.member(n) else { command_line.say("  $n: not built here, see: hlab install $t"); continue }
+                    let one = ask
+                    if app.standby { one.steps.install = one.steps.install || one.steps.start || one.steps.restart; one.steps.start = false; one.steps.restart = false; one.fast = false }
+                    if !built(p, "", .Some(app), one) { bad.push(n.clone()) }
+                }
+                continue
+            }
             let good = if t == "." || t.starts_with("/") {
                 // Also from a folder inside the checkout.
                 let dir = lab_repo.repo_root(t) ?? (std.sys.Fs.resolve(t) ?? t.clone())

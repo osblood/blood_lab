@@ -24,8 +24,6 @@ test "a build alone installs nothing, and what starts a program installs it firs
 }
 
 test "resolve_blood_app resolves short names, aliases, and repo names" {
-    assert lab_build.known_blood_apps().len() == 13
-
     let .Some(nav) = lab_build.resolve_blood_app("hnav") else { assert false; return }
     assert nav.repo == "blood_navigator"
 
@@ -149,5 +147,92 @@ test "a library is checked and not built, for it has no program" {
         assert !std.text.join(lab_build.build_repo("/l", lab_build.BuildOptions {}, "/bin", .None)?, "\n").contains("blood build")
         std.sys.write_text("/l/package.blood", "Package {\n    name: \"l\"\n    entry: \"l.main\"\n}\n")?
         assert std.text.join(lab_build.build_repo("/l", lab_build.BuildOptions {}, "/bin", .None)?, "\n").contains("blood build")
+    } }
+}
+
+test "a deployment has only what there is, each once, with what it extends first" {
+    for d in lab_build.known_deployments() {
+        // A name is one thing: a deployment or a member.
+        assert lab_build.member(d.name).is_none() && (d.extends == "" || lab_build.deployment(d.extends).is_some())
+        let all = lab_build.members_of(d.name)
+        let seen: Vec<str> = []
+        for m in all { assert lab_build.member(m).is_some() && !seen.contains(m); seen.push(m.clone()) }
+    }
+    let core = lab_build.members_of("core")
+    assert core[0] == "hero_router" && core.contains("hfoundry")
+    assert lab_build.members_of("nothing").is_empty()
+    // Each app is in one, but hlab, which is there before all of them.
+    let all = lab_build.expand(["all"])?
+    for a in lab_build.known_blood_apps() { assert a.app == "hlab" || all.contains(a.app) }
+    // What stands beside a Rust service comes only with the largest one.
+    for n in lab_build.members_of(lab_build.USUAL) { if lab_build.member(n) is .Some(.App { app }) { assert !app.standby } }
+}
+
+test "words become members, and a wrong one is said before anything is done" {
+    assert lab_build.expand(["hboard", "blood_whiteboard", "hboard_ui"])? == ["hboard"]
+    let two = lab_build.expand(["core", "hboard", "minimal"])?
+    assert two.len() == lab_build.members_of("core").len() + 1
+    assert (try lab_build.expand(["core", "nothing"])).is_err()
+}
+
+test "taking an app away leaves hlab, data, and what still runs" {
+    let p = lab_core.paths_for_home("/none")
+    let .Some(app) = lab_build.resolve_blood_app("hboard") else { assert false; return }
+    let .Some(me) = lab_build.resolve_blood_app("hlab") else { assert false; return }
+    let data = "${p.var}/blood_whiteboard/boards.sqlite"
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        for d in [p.bin.clone(), "${p.var}/blood_whiteboard"] { std.sys.Fs.make_dir_all(d) ?? () }
+        for f in [data.clone(), "${p.bin}/hlab", "${p.bin}/hboard", "${p.bin}/hboard_ui", "${p.bin}/hero_router"] { std.sys.write_text(f, "x") ?? () }
+        provide { Runs("${p.bin}/hboard_ui\n") } {
+            assert lab_build.remove_app(p, app, true).lines == ["would remove ${p.bin}/hboard"]
+            assert std.sys.Fs.exists("${p.bin}/hboard") ?? false
+            // A window that is open stays, and is said.
+            assert lab_build.remove_app(p, app, false).problems.len() == 1
+            assert (std.sys.Fs.exists("${p.bin}/hboard_ui") ?? false) && !(std.sys.Fs.exists("${p.bin}/hboard") ?? true)
+        }
+        provide { Runs("/bin/sh\n") } {
+            assert lab_build.remove_app(p, app, false).lines == ["removed ${p.bin}/hboard_ui"]
+            assert lab_build.remove_app(p, me, false).problems.len() == 1
+        }
+        // A hero_proc that does not answer could start it again.
+        std.sys.write_text("${p.bin}/hboard", "x") ?? ()
+        std.sys.write_text("${p.bin}/hero_proc", "x") ?? ()
+        provide { Runs("/bin/sh\n") } { assert lab_build.remove_app(p, app, false).problems.len() == 1 }
+        for f in [data.clone(), "${p.bin}/hlab", "${p.bin}/hboard", "${p.bin}/hero_router"] { assert std.sys.Fs.exists(f) ?? false }
+    } }
+}
+
+test "an app is the newest until its sources or its programs change" {
+    let p = lab_core.paths_for_home("/none")
+    let .Some(app) = lab_build.resolve_blood_app("hpub") else { assert false; return }
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        for d in [p.bin.clone(), "${p.code}/blood_publisher/.git", "${p.code}/blood_lib/.git"] { std.sys.Fs.make_dir_all(d) ?? () }
+        std.sys.write_text("${p.bin}/hpub", "x") ?? ()
+        provide { Runs("") } {
+            assert !lab_build.is_newest(p, app)
+            lab_build.note_installed(p, app)
+            assert lab_build.is_newest(p, app)
+        }
+        // Another commit, or work that is not committed.
+        provide { Runs("abc\n") } { assert !lab_build.is_newest(p, app) }
+        std.sys.Fs.remove("${p.bin}/hpub") ?? ()
+        provide { Runs("") } { assert !lab_build.is_newest(p, app) }
+    } }
+}
+
+test "a Rust program with the same name stays, and so does what another service requires" {
+    let p = lab_core.paths_for_home("/none")
+    let .Some(app) = lab_build.resolve_blood_app("hdocs") else { assert false; return }
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(p.bin) ?? ()
+        for f in ["hdocs", "hdocs_ui"] { std.sys.write_text("${p.bin}/$f", "x") ?? () }
+        provide { Runs("{ \"info_version\": 4 }\n") } {
+            assert lab_build.is_from_rust(p, "hdocs")
+            let _ = lab_build.remove_app(p, app, false)
+            assert (std.sys.Fs.exists("${p.bin}/hdocs") ?? false) && !(std.sys.Fs.exists("${p.bin}/hdocs_ui") ?? true)
+        }
+        provide { Runs("[{\"name\": \"a\", \"requires\": [\"hdocs\"], \"pid\": 3}, {\"name\": \"b\", \"requires\": []}]") } {
+            assert lab_build.needed_by(p, "hdocs")? == ["a"] && lab_build.needed_by(p, "hpub")?.is_empty()
+        }
     } }
 }

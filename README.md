@@ -2,25 +2,28 @@
 
 `blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.26`**, including a single-binary CLI, a 4-domain `rpc_bin.sock` server (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
 
-## Quick Install (One-Liner)
+## Quick Install
 
-Bootstrap the Blood `0.0.26` toolchain, clone/update `blood_lab`, compile `hlab` into `~/hero/bin/hlab`, and install all known Blood Hero binaries:
+The script brings a machine to `hlab`: Blood `0.0.26`, the repos `hlab` is built from, and `hlab` itself. The rest `hlab` does: the script ends with `hlab install`.
 
 ```bash
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash
 ```
 
-Install only `hlab`, or a specific subset of apps:
+With `| bash -s -- NAME...` it installs another deployment or some apps, with `--only-hlab` only `hlab`. Also: `--branch NAME`, `--pull`, `--no-start`, `--dry-run`, and `--force`, which puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge. It can be run again at any time.
 
-```bash
-# Only Blood + hlab
-curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash -s -- --only-hlab
+## Deployments
 
-# Specific apps (supports --dry-run, --branch <name>, --pull, --continue-on-error)
-curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash -s -- --apps "hnav hoffice hbiz"
-```
+A deployment is a named set of apps, in `packages/build/deployments.blood`. Each has all of the one before it.
 
-It can be run again at any time. At the end it takes away what is left of old names: programs such as `blood_whiteboard`, and their entries in hero_proc. An old program only goes when the new one is there and hero_proc uses it; data stays. `--no-clean` leaves them, `--restart` lets the services that run use the new programs, `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge.
+| Deployment | Has |
+| :--- | :--- |
+| `minimal` | `hero_router` |
+| `core` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `blood_agent`, `hnav` |
+| `workstation`, the usual one | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` |
+| `developer`, or `all` | `hoschema`, `blood_buildmaster`, `ui_tools`, `skills`, `hreflex`, `hrouter` |
+
+`hero_router` and `hero_reflex` are still from Rust: `lab` installs them when they are not here. `hreflex` and `hrouter`, their Blood versions, are installed beside them and not started. The deployments of servers are in `lab`.
 
 ## Build & Install from a Local Checkout
 
@@ -36,6 +39,10 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 | Command | What it does |
 | :--- | :--- |
 | `hlab build [NAME...\|--all] [--install\|--start\|--restart [--fast]] [-u\|--pull] [--test] [--release] [--check] [--repair\|--fix] [--dry-run]` | Build Blood repos (`hnav`, `hboard`, a repo name, or `.`). Alone it only builds in `target/`. `--repair` lets an AI agent mend what does not build |
+| `hlab deployments [NAME]` | The deployments; with a NAME: is all of it here, and well? |
+| `hlab install [NAME...] [--pull] [--no-start] [--dry-run]` | Get, build, install and start a deployment or apps: only what is missing or old |
+| `hlab update [NAME...] [--dry-run]` | Bring what is installed up to date, `hlab` first. Starts nothing that does not run |
+| `hlab reset [NAME...] [--yes] [--dry-run]` | Take all apps away but `hlab`. Data, checkouts and Rust services stay. Without `--yes` it only shows |
 | `hlab service NAME[,NAME] <status\|start\|stop\|restart\|kill\|logs>` | One service of `hero_proc`; also `--VERB` and `VERB NAME`. `logs` takes `--lines N` and `--follow` |
 | `hlab services [--running\|--failed] [--json]` | All services |
 | `hlab repo <list\|status\|path\|coderoot\|pull\|commit\|push\|branch\|branches\|clone\|find\|info\|user\|new\|delete>` | Checkouts and the Forge. `branch BRANCH [NAME]` goes to a branch, `push --all` pushes every Blood repo, `blood_lib` first |

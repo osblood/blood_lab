@@ -1,0 +1,232 @@
+/// Deployments: named sets of what a machine has. `hlab install`, `build`, `update` and `reset` take their names.
+///
+/// They have the Blood program for each task that has one. What is not in Blood yet is from Rust, and `lab` brings
+/// it. The deployments of servers (operator, hub, depot, mos, router) have nothing in Blood: they are in `lab`.
+namespace lab_build
+
+pub struct Deployment {
+    pub name: str,
+    pub about: str,
+    /// It also has all of this one, and that comes first.
+    pub extends: str = "",
+    /// Names of apps, of Rust services and of parts, in the order to install and start them.
+    pub members: Vec<str>,
+}
+
+pub fn known_deployments() -> Vec<Deployment> {
+    [
+        Deployment { name: "minimal", about: "the router alone: what every service needs", members: ["hero_router"] },
+        Deployment { name: "core", about: "files, repositories, books, documents, flows, the agent, and the Navigator", extends: "minimal",
+            members: ["hero_reflex", "hfoundry", "hcode", "hdocs", "hoffice", "blood_agent", "hnav"] },
+        Deployment { name: "workstation", about: "all that a person works with", extends: "core",
+            members: ["hcommunicator", "hplanner", "hbiz", "hboard", "hpub"] },
+        Deployment { name: "developer", about: "and what it takes to work on Hero itself", extends: "workstation",
+            members: ["hoschema", "blood_buildmaster", "ui_tools", "skills", "hreflex", "hrouter"] },
+    ]
+}
+
+/// What is installed when no name is given.
+pub const USUAL: str = "workstation"
+
+/// A Rust service that has no Blood one in its place yet. Only looked for here: `lab` installs and updates it.
+pub struct RustService { pub name: str, pub repo: str }
+
+pub fn rust_services() -> Vec<RustService> {
+    [RustService { name: "hero_router", repo: "lhumina_code/hero_router" }, RustService { name: "hero_reflex", repo: "lhumina_code/hero_reflex" }]
+}
+
+/// Something from a repo that is no app: `make TARGET` there puts it in its place.
+pub struct ExtraPart { pub name: str, pub repo: str, pub target: str, pub binaries: Vec<str> = [] }
+
+pub fn extra_parts() -> Vec<ExtraPart> {
+    [
+        ExtraPart { name: "ui_tools", repo: "blood_lib", target: "install-mcp", binaries: ["blood-ui-mcp"] },
+        ExtraPart { name: "skills", repo: "blood_skills", target: "install" },
+    ]
+}
+
+pub enum Member { App { app: BloodApp }, Rust { service: RustService }, Extra { part: ExtraPart } }
+
+pub fn member(name: str) -> Option<Member> {
+    for s in rust_services() { if s.name == name { return .Some(.Rust { service: s.clone() }) } }
+    for x in extra_parts() { if x.name == name { return .Some(.Extra { part: x.clone() }) } }
+    if resolve_blood_app(name) is .Some(app) { return .Some(.App { app }) }
+    .None
+}
+
+pub fn deployment(name: str) -> Option<Deployment> {
+    for d in known_deployments() { if d.name == name { return .Some(d.clone()) } }
+    .None
+}
+
+/// All that a deployment has, with what it extends. Empty when there is none of this name.
+pub fn members_of(name: str) -> Vec<str> {
+    let .Some(d) = deployment(name) else { return [] }
+    let out: Vec<str> = if d.extends == "" { [] } else { members_of(d.extends) }
+    for m in d.members { if !out.contains(m) { out.push(m.clone()) } }
+    out
+}
+
+/// The members behind these words, each once: a deployment, `all`, an app by any of its names, or a part.
+pub fn expand(words: Vec<str>) -> Vec<str> fails { BuildError } {
+    let out: Vec<str> = []
+    for w in words {
+        let found = members_of(if w == "all" { "developer" } else { w })
+        if found.is_empty() {
+            found.push(match member(w) {
+                .Some(.App { app }) => app.app.clone(),
+                .Some(_) => w.clone(),
+                .None => fail BuildError { text: "there is no deployment or app `$w`, see: hlab deployments, and hlab apps list" },
+            })
+        }
+        for f in found { if !out.contains(f) { out.push(f.clone()) } }
+    }
+    out
+}
+
+/// What `NAME --health` says, or why there is no answer. True: it is well.
+pub fn health(p: lab_core.Paths, program: str) -> (bool, str) needs { std.sys.Process } {
+    let out = std.sys.Process.run_status(std.sys.Command { args: ["--health"], timeout_ns: 20_000_000_000, ..std.sys.command("${p.bin}/$program") }) catch {
+        std.sys.IoError { kind, .. } => return (false, "no answer: $kind")
+    }
+    let text = if out.stdout.trim().is_empty() { out.stderr.trim().clone() } else { out.stdout.trim().clone() }
+    let lines = text.lines()
+    (out.status is .Code(0), if lines.is_empty() { "says nothing" } else { lines[0].clone() })
+}
+
+/// An installed program is the newest when these are as they were at its build. Nothing when something is not
+/// committed: then nobody can say what is in it.
+priv fn sources(p: lab_core.Paths, repo: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let out = ""
+    for r in [repo.clone(), "blood_lib", "blood_oschema", "poraui"] {
+        let dir = "${p.code}/$r"
+        // The clone of poraui is not on every machine.
+        if !(std.sys.Fs.exists("$dir/.git") ?? false) { out.push("$r -\n"); continue }
+        let open = run_step(dir, "git", ["status", "--porcelain"]) ?? return .None
+        if !open.trim().is_empty() { return .None }
+        let head = run_step(dir, "git", ["rev-parse", "HEAD"]) ?? return .None
+        out.push("$r ${head.trim()}\n")
+    }
+    .Some(out)
+}
+
+priv fn note_of(p: lab_core.Paths, app: str) -> str { "${p.var}/blood_lab/installed/$app" }
+
+/// The files as they are now: another `make install` gives others.
+priv fn files_of(p: lab_core.Paths, a: BloodApp) -> str needs { std.sys.Fs } {
+    let out = ""
+    for b in a.binaries { out.push("$b ${inode_of("${p.bin}/$b")}\n") }
+    out
+}
+
+/// Remembers from what an app was built, after it was installed.
+pub fn note_installed(p: lab_core.Paths, a: BloodApp) needs { std.sys.Fs, std.sys.Process } {
+    let path = note_of(p, a.app)
+    if sources(p, a.repo) is .Some(s) {
+        std.sys.Fs.make_dir_all("${p.var}/blood_lab/installed") ?? ()
+        std.sys.write_text(path, "$s${files_of(p, a)}") ?? ()
+    } else { std.sys.Fs.remove(path) ?? () }
+}
+
+/// All its programs are there, and a build now would give the same.
+pub fn is_newest(p: lab_core.Paths, a: BloodApp) -> bool needs { std.sys.Fs, std.sys.Process } {
+    for b in a.binaries { if !is_program("${p.bin}/$b") { return false } }
+    let noted = std.sys.Fs.read_text(note_of(p, a.app)) ?? return false
+    if sources(p, a.repo) is .Some(s) { noted == "$s${files_of(p, a)}" } else { false }
+}
+
+/// The file of this name is that of a Rust service: `hdocs` was the program of hero_doc_generator before.
+pub fn is_from_rust(p: lab_core.Paths, program: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if program == "" || !is_program("${p.bin}/$program") { return false }
+    let out = run_step("", "${p.bin}/$program", ["--info"]) ?? return false
+    // Rust says it in JSON, a Blood service in one line.
+    out.contains("\"info_version\"")
+}
+
+@derive(std.Json)
+priv struct Needs { pub name: str = "", pub r#requires: Vec<str> = [] }
+
+/// Who hero_proc would delete together with this service, because they require it.
+pub fn needed_by(p: lab_core.Paths, name: str) -> Vec<str> needs { std.sys.Process } fails { BuildError } {
+    let raw = run_step("", "${p.bin}/hero_proc", ["service", "list", "--format", "json"])?
+    let all = std.json.decode<Vec<Needs>>(raw) catch { _ => fail BuildError { text: "hero_proc does not say which services require $name" } }
+    [s.name.clone() for s in all if s.r#requires.contains(name)]
+}
+
+/// Takes an app away: out of hero_proc, and its programs, also those with an old name. Its data and its checkout
+/// stay. Never `hlab`: that is what brings all back.
+pub fn remove_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process } {
+    let done = Cleaned {}
+    if a.app == "hlab" { done.problems.push("hlab stays: it brings the others back"); return done }
+    let alive = lab_services.proc_alive(p)
+    if !alive && is_there("${p.bin}/hero_proc") {
+        done.problems.push("${a.app}: hero_proc does not answer, and it can still start it. Start hero_proc first: lab proc start")
+        return done
+    }
+    let names: Vec<str> = []
+    if alive { names = lab_services.service_names(p) catch { lab_services.ServicesError { text } => { done.problems.push("${a.app}: $text"); return done } } }
+    let rust = is_from_rust(p, a.server)
+    if rust { done.lines.push("${a.server} is from Rust here: it stays") }
+    let kept: Vec<str> = []
+    if !rust { for n in [a.server.clone(), a.service.clone()] { if n != "" && names.contains(n) && !kept.contains(n) { kept.push(n.clone()) } } }
+    for o in a.old { if names.contains(o) && !kept.contains(o) { kept.push(o.clone()) } }
+    for n in kept {
+        let others = needed_by(p, n) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+        if !others.is_empty() { done.problems.push("$n stays, for ${std.text.join(others, ", ")} in hero_proc requires it"); return done }
+        if dry { done.lines.push("would stop $n, and take it out of hero_proc"); continue }
+        let _ = run_step("", "${p.bin}/hero_proc", ["service", "stop", n.clone()]) ?? ""
+        let _ = run_step("", "${p.bin}/hero_proc", ["service", "remove", n.clone()]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+        done.lines.push("hero_proc: $n is gone")
+    }
+    // Without hero_proc it runs in screen, and stops itself.
+    let alone = !alive && a.server != "" && !rust && (running_programs() ?? []).contains("${p.bin}/${a.server}")
+    if alone {
+        if dry { done.lines.push("would stop ${a.server}") }
+        else {
+            let _ = run_step("", "${p.bin}/${a.server}", ["--stop"]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+            done.lines.push("${a.server} is stopped")
+        }
+    }
+    let files = [b.clone() for b in a.binaries if !(rust && b == a.server)]
+    for o in a.old { if may_remove(o) { files.push(o.clone()) } }
+    let busy = running_programs() catch { BuildError { text } => { done.problems.push("${a.app}: cannot see what runs, so no program is removed: $text"); return done } }
+    for f in files {
+        let path = "${p.bin}/$f"
+        if !is_there(path) { continue }
+        // In a dry run what hero_proc keeps still runs.
+        if busy.contains(path) && !(dry && (alone && f == a.server || !kept.is_empty())) { done.problems.push("$path runs now: it stays. End it, then again"); continue }
+        if dry { done.lines.push("would remove $path"); continue }
+        std.sys.Fs.remove(path) catch { std.sys.IoError { kind, .. } => { done.problems.push("cannot remove $path: $kind"); continue } }
+        done.lines.push("removed $path")
+    }
+    if !dry { std.sys.Fs.remove(note_of(p, a.app)) ?? () }
+    done
+}
+
+/// Installs a part that is no app, from its checkout.
+pub fn install_part(p: lab_core.Paths, x: ExtraPart) -> str needs { std.sys.Fs, std.sys.Process } fails { BuildError } {
+    let dir = "${p.code}/${x.repo}"
+    let _ = run_step(dir, "env", ["PATH_BIN=${p.bin}", "make", "--no-print-directory", x.target.clone()])?
+    for b in x.binaries { if !is_program("${p.bin}/$b") { fail BuildError { text: "make ${x.target} in $dir did not give $b" } } }
+    "✓ installed ${x.name}"
+}
+
+/// Takes the programs of a part away. An agent that has one open keeps it until it ends.
+pub fn remove_part(p: lab_core.Paths, x: ExtraPart, dry: bool) -> Vec<str> needs { std.sys.Fs } {
+    let done: Vec<str> = []
+    for b in x.binaries {
+        let path = "${p.bin}/$b"
+        if !is_there(path) { continue }
+        if dry { done.push("would remove $path"); continue }
+        done.push(if (try std.sys.Fs.remove(path)) is .Ok(_) { "removed $path" } else { "cannot remove $path" })
+    }
+    done
+}
+
+/// Has `lab` bring a Rust service that is not here, and start it.
+pub fn bring_rust(p: lab_core.Paths, s: RustService) -> str needs { std.sys.Fs, std.sys.Process } fails { BuildError } {
+    let lab = "${p.host_bin}/lab"
+    if !is_program(lab) { fail BuildError { text: "${s.name} is not here, and neither is lab, which brings it: install lab, then: lab service ${s.repo} --download --start" } }
+    let _ = run_step("", lab, ["service", s.repo.clone(), "--download", "--start"])?
+    "✓ lab installed ${s.name}"
+}

@@ -16,6 +16,6 @@ test "of a piped value only the end of the line goes" {
 }
 
 test "each command has help" {
-    for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "service", "services", "proc", "keep", "tools", "agent"] { assert help_of(c) is .Some(_) }
+    for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "deployments", "install", "update", "reset", "service", "services", "proc", "keep", "tools", "agent"] { assert help_of(c) is .Some(_) }
     assert help_of("bogus") is .None
 }

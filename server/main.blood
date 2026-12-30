@@ -19,6 +19,10 @@ priv const OWN: str = "
   agent [ARGS...]          start claude, kimi or agy
   init | path | cd         set up this machine | exports for the shell | find a checkout
   apps COMMAND             list, names, clean: the Blood apps here
+  deployments [NAME]       named sets of apps; with a NAME: is all of it here, and well?
+  install [NAME...]        get, build, install and start a deployment or apps
+  update [NAME...]         bring what is installed up to date, hlab first
+  reset [NAME...]          take all apps away but hlab; data stays
   help [COMMAND]
 "
 
@@ -100,6 +104,10 @@ pub fn run(given: Vec<str>) -> u8 needs { lab.Inside, std.sys.ProcSys, std.sys.S
             "repo" => cmd_repo(args),
             "build" => cmd_build(args),
             "apps" => cmd_apps(args),
+            "deployments" => cmd_deployments(args),
+            "install" => cmd_install(args),
+            "update" => cmd_update(args),
+            "reset" => cmd_reset(args),
             "service" => cmd_service(args),
             "services" => cmd_services(args, 1),
             "proc" => cmd_proc(args),

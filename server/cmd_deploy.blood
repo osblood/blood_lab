@@ -1,0 +1,216 @@
+/// `hlab deployments`, `install`, `update` and `reset`: all of a machine in one go. `hlab build` does one repo.
+namespace lab
+
+priv fn cmd_deployments(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some(a) = read_args("deployments", args, 1, [], []) else { return 2 }
+    if too_many("deployments", a, 1) { return 2 }
+    if a.words.is_empty() {
+        for d in lab_build.known_deployments() {
+            command_line.say("${lab_core.pad_right(d.name, 14)} ${d.about}${if d.name == lab_build.USUAL { " (the usual one)" } else { "" }}")
+            command_line.say("               ${if d.extends == "" { "" } else { "${d.extends} + " }}${std.text.join(d.members, " ")}")
+        }
+        return 0
+    }
+    let names = lab_build.members_of(a.words[0])
+    if names.is_empty() { return wrong("hlab deployments: there is no `${a.words[0]}`, see: hlab deployments. Those of servers are in lab: lab service deployments") }
+    if all_well(lab_core.paths(), names) { 0 } else { 3 }
+}
+
+/// Says of each member whether it is there and well. True: all are.
+priv fn all_well(p: lab_core.Paths, names: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let good = true
+    for n in names {
+        let (programs, server): (Vec<str>, str) = match lab_build.member(n) {
+            .Some(.App { app }) => (app.binaries.clone(), if app.standby { "" } else { app.server.clone() }),
+            .Some(.Rust { service }) => ([service.name.clone()], service.name.clone()),
+            .Some(.Extra { part }) => (part.binaries.clone(), ""),
+            .None => ([], ""),
+        }
+        let missing = [b.clone() for b in programs if !lab_build.is_program("${p.bin}/$b")]
+        let (fine, text) = if !missing.is_empty() { (false, "not installed: ${std.text.join(missing, " ")}") }
+            else if server == "" { (true, "installed") } else { lab_build.health(p, server) }
+        if !fine { good = false }
+        command_line.say("${if fine { "✓" } else { "✗" }} ${lab_core.pad_right(n, 18)} $text")
+    }
+    good
+}
+
+priv fn is_running(p: lab_core.Paths, a: lab_build.BloodApp) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Unix } {
+    if a.server == "" { return false }
+    let s = lab_build.state_of(p, a, lab_services.service_names(p) ?? [])
+    s.state == "running" || s.state == "starting"
+}
+
+priv fn kept_tag(p: lab_core.Paths, a: lab_build.BloodApp) -> Option<str> needs { std.sys.Fs } {
+    // One that cannot be read stops the build itself, with the reason.
+    lab_services.kept_at(lab_services.keeps_file(p), a.repo) ?? .None
+}
+
+/// What is done with one app.
+@derive(Copy)
+priv struct Bring { pub pull: bool, pub start: bool, pub dry: bool }
+
+/// Gets one app, builds it when what is installed is not the newest, and lets its service use it. True: all went well.
+priv fn brought(p: lab_core.Paths, a: lab_build.BloodApp, how: Bring) -> bool
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
+{
+    if kept_tag(p, a) is .Some(tag) { command_line.say("  ${a.app} is kept at $tag: left as it is (hlab keep clear ${a.repo})"); return true }
+    if lab_build.is_from_rust(p, a.server) {
+        command_line.say("  ${a.server} here is still the program of the Rust service: left as it is. To put the Blood one in its place: hlab build ${a.app} --restart")
+        return true
+    }
+    if how.pull && !how.dry {
+        match (try lab_build.ensure_blood_app_repo(p.code, a, true)) {
+            .Ok((_, lines)) => { for l in lines { if !l.starts_with("→ updating") { command_line.say("  $l") } } },
+            .Err(lab_build.BuildError { text, .. }) => { std.sys.Stdio.eprintln("✗ ${a.app}: $text"); return false },
+        }
+    }
+    let runs = is_running(p, a)
+    let starts = how.start && a.server != "" && !a.standby && !runs
+    let newest = lab_build.is_newest(p, a)
+    if how.dry {
+        let steps: Vec<str> = []
+        if !(std.sys.Fs.exists("${p.code}/${a.repo}") ?? false) { steps.push("clone") } else if how.pull { steps.push("pull") }
+        steps.push(if newest { if how.pull { "build when that brings something new" } else { "build nothing: it is the newest" } } else { "build and install ${std.text.join(a.binaries, " ")}" })
+        if starts { steps.push("start ${a.server}") } else if runs && (how.pull || !newest) { steps.push("restart ${a.server} when it is a new one") }
+        command_line.say("${a.app}: would ${std.text.join(steps, ", ")}")
+        return true
+    }
+    if newest {
+        command_line.say("✓ ${a.app} is the newest")
+        return if starts { one_service(p, "start", a.server, false) == 0 } else { true }
+    }
+    command_line.say("→ ${a.app}: building")
+    built(p, "", .Some(a.clone()), BuildAsk { steps: lab_build.BuildOptions { install: true, start: starts, restart: runs } })
+}
+
+/// The members behind the words. Said, and nothing, when a word is wrong: before anything is done.
+priv fn members_or_say(cmd: str, words: Vec<str>) -> Option<Vec<str>> needs { std.sys.Stdio } {
+    match (try lab_build.expand(words)) {
+        .Ok(names) => .Some(names),
+        .Err(lab_build.BuildError { text, .. }) => { let _ = wrong("hlab $cmd: $text"); .None },
+    }
+}
+
+priv fn cmd_install(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let .Some(o) = read_args("install", args, 1, ["-u|--pull", "--no-start", "--dry-run"], []) else { return 2 }
+    let .Some(names) = members_or_say("install", if o.words.is_empty() { [lab_build.USUAL] } else { o.words.clone() }) else { return 2 }
+    let p = lab_core.paths()
+    let how = Bring { pull: o.has("--pull"), start: !o.has("--no-start"), dry: o.has("--dry-run") }
+    if !how.dry {
+        for d in [p.code.clone(), p.bin.clone(), p.var.clone()] { std.sys.Fs.make_dir_all(d) catch { std.sys.IoError { kind, .. } => return failed("install", "cannot make $d: $kind") } }
+    }
+    if how.start && !lab_services.proc_alive(p) { std.sys.Stdio.eprintln("note: hero_proc does not answer, so services start in screen. To get it: lab init") }
+    let bad: Vec<str> = []
+    for n in names {
+        let good = match lab_build.member(n) {
+            .Some(.App { app }) => brought(p, app, how),
+            .Some(.Rust { service }) => {
+                if lab_build.is_program("${p.bin}/${service.name}") { command_line.say("✓ $n is here (from Rust; lab updates it)"); true }
+                else if how.dry { command_line.say("$n: would have lab install and start it"); true }
+                else {
+                    match (try lab_build.bring_rust(p, service)) {
+                        .Ok(l) => { command_line.say(l); true },
+                        .Err(lab_build.BuildError { text, .. }) => { std.sys.Stdio.eprintln("✗ $n: $text"); false },
+                    }
+                }
+            },
+            .Some(.Extra { part }) => part_brought(p, part, how),
+            .None => false,
+        }
+        // The others are built all the same: one that fails is no reason to have none.
+        if !good { bad.push(n.clone()) }
+    }
+    if how.dry { return 0 }
+    command_line.say("")
+    let well = !how.start || all_well(p, names)
+    if !bad.is_empty() { std.sys.Stdio.eprintln("not good: ${std.text.join(bad, ", ")}") }
+    if bad.is_empty() && well { 0 } else { 1 }
+}
+
+priv fn part_brought(p: lab_core.Paths, x: lab_build.ExtraPart, how: Bring) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if how.dry { command_line.say("${x.name}: would make ${x.target} in ${p.code}/${x.repo}"); return true }
+    try {
+        let repo = lab_build.BloodApp { app: x.name.clone(), repo: x.repo.clone(), binaries: [] }
+        let (_, lines) = lab_build.ensure_blood_app_repo(p.code, repo, how.pull)?
+        for l in lines { command_line.say("  $l") }
+        command_line.say(lab_build.install_part(p, x)?)
+        true
+    } catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ ${x.name}: $text"); false } }
+}
+
+priv fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let .Some(o) = read_args("update", args, 1, ["--no-self", "--dry-run"], []) else { return 2 }
+    let p = lab_core.paths()
+    let names: Vec<str> = []
+    if o.words.is_empty() {
+        for a in lab_build.known_blood_apps() { for b in a.binaries { if !names.contains(a.app) && lab_build.is_program("${p.bin}/$b") { names.push(a.app.clone()) } } }
+    } else { let .Some(found) = members_or_say("update", o.words) else { return 2 }; names = found }
+    // An update installs nothing that is not there, and what is there and does not run stays so.
+    let how = Bring { pull: true, start: false, dry: o.has("--dry-run") }
+    let bad: Vec<str> = []
+    // What the others are built with, first.
+    if !how.dry && !o.has("--no-self") {
+        for r in ["poraui", "blood_lib"] {
+            match (try lab_build.ensure_blood_app_repo(p.code, lab_build.BloodApp { app: r.clone(), repo: r.clone(), binaries: [] }, true)) {
+                .Ok((_, lines)) => { for l in lines { if !l.starts_with("→ updating") { command_line.say("  $l") } } },
+                .Err(lab_build.BuildError { text, .. }) => { std.sys.Stdio.eprintln("✗ $r: $text"); bad.push(r.clone()) },
+            }
+        }
+        if !bad.is_empty() { std.sys.Stdio.eprintln("nothing is updated: without ${std.text.join(bad, " and ")} the rest would be built with old libraries"); return 1 }
+    }
+    // hlab itself before the others: the new one knows the new list of apps, and goes on.
+    if names.contains("hlab") && !o.has("--no-self") && lab_build.resolve_blood_app("hlab") is .Some(me) {
+        if !brought(p, me, how) { bad.push("hlab") }
+        else if !how.dry {
+            let rest: Vec<str> = ["update", "--no-self"]
+            for w in o.words { rest.push(w.clone()) }
+            return failed("update", become("${p.bin}/hlab", rest, ""))
+        }
+    }
+    for n in names {
+        if n == "hlab" { continue }
+        let good = match lab_build.member(n) {
+            .Some(.App { app }) => {
+                let here = app.binaries.any({ b => lab_build.is_program("${p.bin}/$b") })
+                if !here { command_line.say("  $n is not installed: hlab install $n") }
+                !here || brought(p, app, how)
+            },
+            .Some(.Rust { service }) => { command_line.say("  $n is from Rust: lab service ${service.repo} update"); true },
+            .Some(.Extra { part }) => part_brought(p, part, how),
+            .None => false,
+        }
+        if !good { bad.push(n.clone()) }
+    }
+    if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not good: ${std.text.join(bad, ", ")}"); 1 }
+}
+
+priv fn cmd_reset(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let .Some(o) = read_args("reset", args, 1, ["--yes", "--dry-run"], []) else { return 2 }
+    let names: Vec<str> = []
+    if o.words.is_empty() { names = lab_build.members_of("developer") }
+    else { let .Some(found) = members_or_say("reset", o.words) else { return 2 }; names = found }
+    if names == ["hlab"] { return wrong("hlab reset: hlab itself stays, it brings the others back") }
+    let p = lab_core.paths()
+    let dry = o.has("--dry-run") || !o.has("--yes")
+    let (good, found) = (true, false)
+    // The last one installed goes first: it may need those before it.
+    let back: Vec<str> = []
+    while (try names.pop()) is .Ok(n) { back.push(n) }
+    for n in back {
+        if n == "hlab" { continue }
+        if lab_build.member(n) is .Some(.Extra { part }) {
+            for l in lab_build.remove_part(p, part, dry) { found = true; command_line.say("  $l") }
+            continue
+        }
+        if !(lab_build.member(n) is .Some(.App { .. })) { continue }
+        let .Some(app) = lab_build.resolve_blood_app(n) else { continue }
+        let r = lab_build.remove_app(p, app, dry)
+        for l in r.lines { found = true; command_line.say("  $l") }
+        for x in r.problems { good = false; std.sys.Stdio.eprintln("  ! $x") }
+    }
+    if !found && good { command_line.say("nothing to take away"); return 0 }
+    command_line.say("Stays: hlab, all data in ${p.var}, the checkouts in ${p.code}, skills, and what is from Rust.")
+    if dry && !o.has("--dry-run") { std.sys.Stdio.eprintln("Nothing is done yet. To do it: hlab reset ${std.text.join(o.words, " ")}${if o.words.is_empty() { "" } else { " " }}--yes"); return 2 }
+    if good { 0 } else { 1 }
+}
