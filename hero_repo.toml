@@ -14,7 +14,7 @@ path        = "services/blood_lab"
 display     = "Blood Lab"
 description = "The Hero workstation CLI and RPC server in Blood."
 status      = "construction"
-purpose     = ["cli", "daemon"]
+purpose     = ["rpc", "cli"]
 sockets     = []
 
 [[services.binaries]]

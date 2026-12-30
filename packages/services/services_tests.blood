@@ -78,6 +78,12 @@ test "infocheck validates healthy and broken Blood repo layouts" {
         assert ok.kind == "blood"
         assert ok.checks_passed >= 5
 
+        std.sys.Fs.write_atomic("/repo/hero_repo.toml", std.bytes.of_str("name = \"demo\"\ndescription = \"D\"\n[[services]]\nname = \"demo\"\npurpose = [\"cli\", \"daemon\"]\n"))?
+        let odd = infocheck("/repo")
+        assert odd.issues.len() == 1 && odd.issues[0].contains("purpose has daemon;")
+        std.sys.Fs.write_atomic("/repo/hero_repo.toml", std.bytes.of_str("name = \"demo\"\ndescription = \"D\"\n[[services]]\nname = \"demo\"\npurpose = [\"rpc\", \"cli\"]\n"))?
+        assert infocheck("/repo").ok
+
         std.sys.Fs.make_dir_all("/bad")?
         let bad = infocheck("/bad")
         assert !bad.ok

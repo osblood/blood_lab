@@ -10,6 +10,30 @@ pub struct InfoCheckReport {
     pub issues: Vec<str> = [],
 }
 
+/// What a service may be for. The build farm refuses to publish a repo with another word (`Purpose` in the manifest
+/// schema of hero_system_sal).
+priv const PURPOSES: str = "rpc adminui webui protocolserver cli static"
+
+/// The words in `purpose` of the services that are none.
+priv fn unknown_purposes(doc: toml.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    let known = std.text.split_whitespace(PURPOSES)
+    let .Table { entries: top } = doc else { return out }
+    for part in top {
+        if part.key != "services" { continue }
+        let .Array { items: services } = part.value else { continue }
+        for s in services {
+            let .Table { entries: fields } = s else { continue }
+            for f in fields {
+                if f.key != "purpose" { continue }
+                let .Array { items: words } = f.value else { continue }
+                for w in words { if w is .Str { v: x } && !known.contains(x) { out.push(x.clone()) } }
+            }
+        }
+    }
+    out
+}
+
 /// Audit a Hero / Blood repo at `dir` for root `hero_repo.toml`, README, toolchain manifest, and services/ contract.
 pub fn infocheck(dir: str) -> InfoCheckReport needs { std.sys.Fs } {
     let issues: Vec<str> = []
@@ -29,6 +53,8 @@ pub fn infocheck(dir: str) -> InfoCheckReport needs { std.sys.Fs } {
             passed += 1
             if toml_str(doc, "name").is_empty() { issues.push("hero_repo.toml: missing top-level 'name'") } else { passed += 1 }
             if toml_str(doc, "description").is_empty() { issues.push("hero_repo.toml: missing top-level 'description'") } else { passed += 1 }
+            let odd = unknown_purposes(doc)
+            if odd.is_empty() { passed += 1 } else { issues.push("hero_repo.toml: purpose has ${std.text.join(odd, ", ")}; it may be ${PURPOSES.replace(" ", ", ")}") }
         } else {
             issues.push("hero_repo.toml: cannot be read, or is no TOML")
         }
