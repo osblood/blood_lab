@@ -129,7 +129,8 @@ pub fn machine() -> str needs { std.sys.Process } fails { BuildError } { run_ste
 /// What a program with a window needs of the system (Ubuntu and Debian).
 pub const WINDOW_LIBRARIES: str = "sudo apt-get install -y libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6 libvulkan1"
 
-/// The libraries that this program asks for and that are not on this machine.
+/// The libraries that this program in ~/hero/bin asks for and that are not on this machine. What stands ready of `x`
+/// is `.x.got`.
 pub fn missing_libraries(p: lab_core.Paths, program: str) -> Vec<str> needs { std.sys.Process } {
     let out: Vec<str> = []
     for l in (run_step("", "ldd", ["${p.bin}/$program"]) ?? "").lines() {

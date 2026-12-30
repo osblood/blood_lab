@@ -315,22 +315,25 @@ priv fn settled(p: lab_core.Paths, c: Coming, start: bool) -> bool needs { std.s
             },
             .Some(.App { app }) => {
                 let runs = is_running(p, app)
-                for b in c.fresh { lab_build.place(p, b)? }
-                // Before it is started: without them it ends at once, and says only the first.
+                // Before anything is replaced: without its libraries a program ends at once, and says only the first.
                 for b in app.binaries {
-                    let miss = lab_build.missing_libraries(p, b)
+                    let ready = c.fresh.contains(b)
+                    let miss = lab_build.missing_libraries(p, if ready { ".$b.got" } else { b.clone() })
                     if miss.is_empty() { continue }
-                    let what = "$b cannot run here without ${std.text.join(miss, ", ")}"
                     // No system has this one: programs have it in themselves since 30 December 2026.
                     let old = miss.contains("libwgpu_native.so")
                     let todo = if old { "It is an old build. For a new one: hlab service ${c.name} --update" } else { "Do this, and ask again:\n    ${lab_build.WINDOW_LIBRARIES}" }
-                    if b == app.server || app.server == "" {
-                        std.sys.Stdio.eprintln("✗ ${c.name}: $what. $todo")
+                    let what = "$b cannot run here without ${std.text.join(miss, ", ")}"
+                    let works = ready && lab_build.is_program("${p.bin}/$b") && lab_build.missing_libraries(p, b).is_empty()
+                    if works || b == app.server || app.server == "" {
+                        for x in c.fresh { lab_build.forget(p, x) }
+                        std.sys.Stdio.eprintln("✗ ${c.name}: the new $what${if works { "; the one that is here does, and stays" } else { "" }}. $todo")
                         return false
                     }
                     // The service does its work without its window.
                     command_line.say("  the window $what. $todo")
                 }
+                for b in c.fresh { lab_build.place(p, b)? }
                 if app.server != "" && (runs && fresh || !runs && start && !app.standby) {
                     if one_service(p, if runs { "restart" } else { "start" }, app.server, false) != 0 { return false }
                 }
