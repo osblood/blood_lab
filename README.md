@@ -19,7 +19,7 @@ A deployment is a named set of apps, in `packages/build/deployments.blood`. Each
 | Deployment | Has |
 | :--- | :--- |
 | `minimal` | `hero_router` |
-| `core` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `blood_agent`, `hnav` |
+| `core` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `hagent`, `hnav` |
 | `workstation`, the usual one | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` |
 | `developer`, or `all` | `hoschema`, `blood_buildmaster`, `ui_tools`, `skills`, `hreflex`, `hrouter`, `hproxy` |
 

@@ -16,7 +16,7 @@ pub fn known_deployments() -> Vec<Deployment> {
     [
         Deployment { name: "minimal", about: "the router alone: what every service needs", members: ["hero_router"] },
         Deployment { name: "core", about: "files, repositories, books, documents, flows, the agent, and the Navigator", extends: "minimal",
-            members: ["hero_reflex", "hfoundry", "hcode", "hdocs", "hoffice", "blood_agent", "hnav"] },
+            members: ["hero_reflex", "hfoundry", "hcode", "hdocs", "hoffice", "hagent", "hnav"] },
         Deployment { name: "workstation", about: "all that a person works with", extends: "core",
             members: ["hcommunicator", "hplanner", "hbiz", "hboard", "hpub"] },
         Deployment { name: "developer", about: "and what it takes to work on Hero itself", extends: "workstation",
