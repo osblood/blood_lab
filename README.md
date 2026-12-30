@@ -1,10 +1,10 @@
 # blood_lab (`hlab`)
 
-`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.26`**, including a single-binary CLI, a 4-domain `rpc_bin.sock` server (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
+`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.28`**, including a single-binary CLI, a 4-domain `rpc_bin.sock` server (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
 
 ## Quick Install
 
-The script brings a machine to `hlab`: Blood `0.0.26`, the repos `hlab` is built from, and `hlab` itself. The rest `hlab` does: the script ends with `hlab install`.
+The script brings a machine to `hlab`: Blood `0.0.28`, the repos `hlab` is built from, and `hlab` itself. The rest `hlab` does: the script ends with `hlab install`.
 
 ```bash
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash

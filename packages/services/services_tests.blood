@@ -70,7 +70,7 @@ test "infocheck validates healthy and broken Blood repo layouts" {
         std.sys.Fs.make_dir_all("/repo/services/demo")?
         std.sys.Fs.write_atomic("/repo/README.md", std.bytes.of_str("# Demo"))?
         std.sys.Fs.write_atomic("/repo/hero_repo.toml", std.bytes.of_str("name = \"demo\"\ndescription = \"Demo service\"\n"))?
-        std.sys.Fs.write_atomic("/repo/workspace.blood", std.bytes.of_str("Workspace { toolchain: \"0.0.26\" members: [] }\n"))?
+        std.sys.Fs.write_atomic("/repo/workspace.blood", std.bytes.of_str("Workspace { toolchain: \"0.0.28\" members: [] }\n"))?
         std.sys.Fs.write_atomic("/repo/services/demo/service.otoml", std.bytes.of_str("name = \"demo\"\n"))?
 
         let ok = infocheck("/repo")
