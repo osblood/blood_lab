@@ -14,6 +14,10 @@ ui: libs ## Build the window hlab_ui in target/ (it never starts the server)
 	@mkdir -p target
 	@$(BLOOD_LIB)/scripts/build_window.py lab_ui.main target/hlab_ui.new && mv -f target/hlab_ui.new target/hlab_ui
 
+# The build farm makes `release` and then this one, and takes the programs that stand in target/.
+.PHONY: app
+app: ui
+
 # `make install` puts both programs in $(BIN).
 install: install-ui
 
