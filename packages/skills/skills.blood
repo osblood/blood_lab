@@ -76,12 +76,12 @@ priv fn is_allowed_tech(t: str) -> bool {
 /// plus `blood_skills/skills` when checked out.
 pub fn active_roots(code_root: str) -> Vec<RootSpec> needs { std.sys.Fs } fails { SkillsError } {
     let primary = "$code_root/hero_skills/skills"
-    if !(std.sys.Fs.exists(primary) catch { _ => false }) {
+    if !(std.sys.Fs.exists(primary) ?? false) {
         fail SkillsError { text: "no skills checkout at $primary — clone lhumina_code/hero_skills first" }
     }
     let roots: Vec<RootSpec> = [RootSpec { name: "hero_skills", path: primary }]
     let blood = "$code_root/blood_skills/skills"
-    if std.sys.Fs.exists(blood) catch { _ => false } {
+    if std.sys.Fs.exists(blood) ?? false {
         roots.push(RootSpec { name: "blood_skills", path: blood })
     }
     roots
@@ -125,8 +125,9 @@ priv struct Pair {
     tm: Option<str>,
 }
 
+/// A folder that cannot be read is an issue: its skills would seem gone, and a sync takes away what is gone.
 priv fn walk_root(source: str, dir: str, mut pairs: Map<str, Pair>, mut issues: Vec<str>) needs { std.sys.Fs } {
-    let entries = std.sys.Fs.list(dir) catch { _ => return () }
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { kind, .. } => { issues.push("cannot read $dir: $kind"); return () } }
     for e in entries {
         if e.name.starts_with(".") { continue }
         let full = "$dir/${e.name}"
@@ -167,7 +168,7 @@ priv fn basename(path: str) -> str {
 }
 
 priv fn parent_dir(path: str) -> str {
-    std.path.parent(path) catch { _ => "" }
+    std.path.parent(path) ?? ""
 }
 
 /// Load and validate all skills across `roots`.
@@ -193,7 +194,7 @@ pub fn load_from_roots(roots: [RootSpec]) -> LoadResult needs { std.sys.Fs } {
                     continue
                 }
                 // Check directory cleanliness
-                let dir_entries = std.sys.Fs.list(md_dir) catch { _ => [] }
+                let dir_entries = std.sys.Fs.list(md_dir) catch { std.sys.IoError { kind, .. } => { issues.push("cannot read $md_dir: $kind"); continue } }
                 for de in dir_entries {
                     if de.name.starts_with(".") { continue }
                     if de.kind == std.sys.FileKind.Dir {
@@ -204,8 +205,8 @@ pub fn load_from_roots(roots: [RootSpec]) -> LoadResult needs { std.sys.Fs } {
                         issues.push("unexpected file '${de.name}' in skill '$name' ($md_dir)")
                     }
                 }
-                let raw_md = std.sys.Fs.read_text(md) catch { _ => { issues.push("cannot read $md"); continue } }
-                let raw_tm = std.sys.Fs.read_text(tm) catch { _ => { issues.push("cannot read $tm"); continue } }
+                let raw_md = std.sys.Fs.read_text(md) ?? { issues.push("cannot read $md"); continue }
+                let raw_tm = std.sys.Fs.read_text(tm) ?? { issues.push("cannot read $tm"); continue }
                 let parsed = toml.parse(raw_tm) catch { toml.Error { line, msg, .. } => { issues.push("invalid TOML in $tm:$line: $msg"); continue } }
                 let desc = text_in(parsed, "description")
                 if desc.trim().is_empty() { issues.push("missing description in $tm"); continue }
@@ -266,7 +267,7 @@ pub fn find_skill_refs(text: str) -> Vec<str> {
     let out: Vec<str> = []
     let pos: u64 = 0
     while pos < text.len() {
-        let hit = text.find_from("/skill:", pos) catch { _ => break }
+        let hit = text.find_from("/skill:", pos) ?? break
         let start = hit + 7
         let end = start
         while end < text.len() {
@@ -287,7 +288,7 @@ pub fn rewrite_agy_refs(text: str) -> str {
     let out = std.bytes.Bytes.with_capacity(text.len())
     let pos: u64 = 0
     while pos < text.len() {
-        let hit = text.find_from("/skill:", pos) catch { _ => { out.push_str(text[pos..text.len()]); break } }
+        let hit = text.find_from("/skill:", pos) ?? { out.push_str(text[pos..text.len()]); break }
         out.push_str(text[pos..hit + 7])
         let start = hit + 7
         let end = start
@@ -300,7 +301,7 @@ pub fn rewrite_agy_refs(text: str) -> str {
         }
         pos = end
     }
-    out.to_str() catch { _ => text.clone() }
+    out.to_str() ?? text.clone()
 }
 
 /// Render a `SKILL.md` file with safe JSON-quoted YAML frontmatter.

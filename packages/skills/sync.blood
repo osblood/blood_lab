@@ -10,6 +10,7 @@ pub const PERSONAL_MARKER: str = "<!-- personal:begin -->"
 priv const MOTHER: str = "hero_mother"
 priv const MOTHER_IS: str = "Core Hero operating instructions for every Hero, Lab, service, build, and coding session."
 
+@derive(Copy)
 pub struct SyncOptions {
     pub dry_run: bool = false,
 }
@@ -29,14 +30,15 @@ pub struct SyncReport {
     pub notes: Vec<str> = [],
 }
 
+priv fn entries_of(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { SkillsError } {
+    std.sys.Fs.list(dir) catch { std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot read $dir: $kind" } }
+}
+
 /// Remove a file, symlink, or directory tree safely (never follows symlinks).
 pub fn remove_tree(path: str) needs { std.sys.Fs } fails { SkillsError } {
-    let st = std.sys.Fs.lstat(path) catch { _ => return () }
+    let st = std.sys.Fs.lstat(path) ?? return ()
     if st.kind == std.sys.FileKind.Dir {
-        let entries = std.sys.Fs.list(path) catch { _ => [] }
-        for e in entries {
-            remove_tree("$path/${e.name}")?
-        }
+        for e in entries_of(path)? { remove_tree("$path/${e.name}")? }
     }
     std.sys.Fs.remove(path) catch {
         std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot remove $path: $kind" }
@@ -63,8 +65,7 @@ priv fn make_dir(path: str) needs { std.sys.Fs } fails { SkillsError } {
 
 priv fn copy_tree(src: str, dst: str) needs { std.sys.Fs } fails { SkillsError } {
     ensure_real_dir(dst)?
-    let entries = std.sys.Fs.list(src) catch { _ => return () }
-    for e in entries {
+    for e in entries_of(src)? {
         if e.name.starts_with(".") { continue }
         let from = "$src/${e.name}"
         let to = "$dst/${e.name}"
@@ -90,8 +91,7 @@ priv fn copy_file(src: str, dst: str) needs { std.sys.Fs } fails { SkillsError }
 priv fn copy_skill_assets(skill_dir: str, dest_dir: str) needs { std.sys.Fs } fails { SkillsError } {
     // Files that are gone in the source go here too.
     for sub in ["references", "scripts", "examples", "resources"] { remove_tree("$dest_dir/$sub")? }
-    let entries = std.sys.Fs.list(skill_dir) catch { _ => return () }
-    for e in entries {
+    for e in entries_of(skill_dir)? {
         if e.kind == std.sys.FileKind.Dir && is_subdir(e.name) {
             copy_tree("$skill_dir/${e.name}", "$dest_dir/${e.name}")?
         }
@@ -175,7 +175,7 @@ pub fn build_mother(skills: [Skill]) -> str fails { SkillsError } {
 /// Takes away the skills that an earlier sync wrote. A link, a file, or a folder without SKILL.md is not ours, and stays.
 priv fn prune(dir: str, wanted: Set<str>) -> u64 needs { std.sys.Fs } fails { SkillsError } {
     let n: u64 = 0
-    for e in std.sys.Fs.list(dir) catch { _ => [] } {
+    for e in entries_of(dir)? {
         if e.name.starts_with(".") || e.kind != std.sys.FileKind.Dir || wanted.contains(e.name) { continue }
         if !(std.sys.Fs.exists("$dir/${e.name}/SKILL.md") ?? false) { continue }
         remove_tree("$dir/${e.name}")?

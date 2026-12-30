@@ -32,12 +32,12 @@ pub fn check_push_allowed(branch: str, has_dev_branch: bool, opts: PushOptions) 
 
 /// Return current HEAD commit SHA (or empty string if none).
 pub fn head_sha(dir: str) -> str needs { std.sys.Process } {
-    run_git(dir, ["rev-parse", "HEAD"]) catch { _ => "" }
+    run_git(dir, ["rev-parse", "HEAD"]) ?? ""
 }
 
 /// Check if a local or remote `development` branch exists.
-pub fn has_development_branch(dir: str) -> bool needs { std.sys.Process } {
-    let out = run_git(dir, ["branch", "-a"]) catch { _ => return false }
+pub fn has_development_branch(dir: str) -> bool needs { std.sys.Process } fails { RepoError } {
+    let out = run_git(dir, ["branch", "-a"])?
     for line in out.lines() {
         let trimmed = line.trim()
         if trimmed == "development" || trimmed == "* development" || trimmed == "remotes/origin/development" {
@@ -119,7 +119,7 @@ pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { s
     let branch = run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?
     if branch == "HEAD" { fail RepoError { text: "$dir is on no branch" } }
     if opts.branch != "" && opts.branch != branch { fail RepoError { text: "$dir is on branch $branch, not ${opts.branch}" } }
-    check_push_allowed(branch, has_development_branch(dir), opts)?
+    check_push_allowed(branch, has_development_branch(dir)?, opts)?
     let why = trouble_in(dir)?
     if why != "" { fail RepoError { text: "$dir: $why" } }
     // Without this it is not known whether somebody else pushed.
@@ -133,18 +133,19 @@ pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { s
     }
     let secrets = secret_files(status)
     if !secrets.is_empty() { fail RepoError { text: "$dir would push secrets: ${std.text.join(secrets, ", ")}" } }
-    if dirty && opts.message.trim().is_empty() { fail RepoError { text: "$dir has uncommitted changes — pass -m <message> to commit before push" } }
+    let unsaid = dirty && opts.message.trim().is_empty()
+    if unsaid && !dry { fail RepoError { text: "$dir has uncommitted changes — pass -m <message> to commit before push" } }
     if dry {
         let files = status.trim().lines().len()
-        return PushReport { repo: dir.clone(), branch, committed: false, pushed: false, head: head_sha(dir), summary: "would push: $files changed file(s), ${if is_new { "a new branch" } else { "${ahead(dir, "HEAD", there)?} commit(s), ${ahead(dir, there, "HEAD")?} behind" }}" }
+        return PushReport { repo: dir.clone(), branch, committed: false, pushed: false, head: head_sha(dir), summary: "would push: $files changed file(s), ${if is_new { "a new branch" } else { "${ahead(dir, "HEAD", there)?} commit(s), ${ahead(dir, there, "HEAD")?} behind" }}${if unsaid { "; needs -m MESSAGE" } else { "" }}${if dirty { "\n${status.trim_end()}" } else { "" }}" }
     }
     // Which commit of blood_lib it was made with. That one must be pushed.
     if std.sys.Fs.exists("$dir/lib.rev") ?? false { pin_libs(dir)? }
     let committed = commit_repo(dir, opts.message)?
     if !is_new && ahead(dir, there, "HEAD")? > 0 {
         let _ = run_git(dir, ["merge", "--no-edit", there.clone()]) catch { RepoError { text } => {
-            let _ = run_git(dir, ["merge", "--abort"]) catch { _ => "" }
-            fail RepoError { text: "$there has other changes in the same places. Your work is committed here, not pushed. Merge it by hand: $text" }
+            let undone = (try run_git(dir, ["merge", "--abort"])) is .Ok(_)
+            fail RepoError { text: "$there has other changes in the same places. Your work is committed here, not pushed. ${if undone { "" } else { "The merge is still open. " }}Merge it by hand: $text" }
         } }
         fail RepoError { text: "$there had new commits: they are merged in here, not pushed. Build and test, then push again" }
     }
@@ -161,29 +162,19 @@ priv fn pin_libs(dir: str) needs { std.sys.Process } fails { RepoError } {
 }
 
 /// Clone a Forgejo repo (`org/name` or full URL) into `$code_root/<name>`.
+/// Git asks hlab for the login (`lab_core.git_login`): the token is not in the address, the list of processes or `.git/config`.
 pub fn clone_repo(code_root: str, forge_url: str, spec: str) -> str needs { std.sys.Process, std.sys.Fs } fails { RepoError } {
-    let base = lab_core.trim_end_matches(forge_url, "/")
-    let url = if spec.starts_with("http://") || spec.starts_with("https://") || spec.starts_with("git@") {
-        spec.clone()
-    } else if spec.contains("/") {
-        "$base/$spec.git"
-    } else {
-        fail RepoError { text: "clone requires org/repo or full URL, got '$spec'" }
-    }
-    let clean = lab_core.trim_end_matches(url, ".git")
-    let parts = clean.split("/")
-    let repo_name = if parts.is_empty() { "repo" } else { parts[parts.len() - 1].clone() }
-    let dest = "$code_root/$repo_name"
-    if std.sys.Fs.exists(dest) catch { _ => false } {
-        fail RepoError { text: "destination already exists: $dest" }
-    }
-    let args = lab_core.git_login()
-    for a in ["clone", url, dest.clone()] { args.push(a.clone()) }
-    let out = std.sys.Process.run_status(std.sys.Command {
-        args,
-        timeout_ns: 1_800_000_000_000,
-        ..std.sys.command("git")
-    }) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run git clone: $kind" } }
+    let url = if spec.starts_with("http://") || spec.starts_with("https://") || spec.starts_with("git@") { spec.clone() }
+        else if spec.contains("/") { "${lab_core.trim_end_matches(forge_url, "/")}/$spec.git" }
+        else { fail RepoError { text: "clone requires org/repo or full URL, got '$spec'" } }
+    let parts = lab_core.trim_end_matches(url, ".git").split("/")
+    let dest = "$code_root/${parts[parts.len() - 1]}"
+    if std.sys.Fs.exists(dest) ?? true { fail RepoError { text: "destination already exists: $dest" } }
+    let c = std.sys.command("git")
+    c.args = lab_core.git_login()
+    for a in ["clone", url, dest.clone()] { c.args.push(a.clone()) }
+    c.timeout_ns = 1_800_000_000_000
+    let out = std.sys.Process.run_status(c) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run git clone: $kind" } }
     if !(out.status is .Code(0)) { fail RepoError { text: "git clone failed for $spec: ${out.stderr.trim()}" } }
     dest
 }

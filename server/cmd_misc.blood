@@ -8,7 +8,7 @@ priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
     let text = lab_core.render_path_exports(lab_core.paths(), shell) catch {
         lab_core.CoreError { text } => { std.sys.Stdio.eprintln("hlab path: $text"); return 2 }
     }
-    std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { _ => () }
+    std.sys.Stdio.write_out(std.bytes.of_str(text)) catch { std.sys.IoError { kind, .. } => return failed("path", "cannot write: $kind") }
     0
 }
 
@@ -32,7 +32,7 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     command_line.say("hlab init (${if dry { "dry-run" } else { "apply" }}):")
 
     for d in [p.root.clone(), p.code.clone(), p.build.clone(), p.var.clone(), p.sockets.clone(), p.bin.clone(), p.cfg.clone()] {
-        if !dry { std.sys.Fs.make_dir_all(d) catch { _ => () } }
+        if !dry { std.sys.Fs.make_dir_all(d) catch { std.sys.IoError { kind, .. } => return failed("init", "cannot make $d: $kind") } }
         command_line.say("  dir:        $d")
     }
 

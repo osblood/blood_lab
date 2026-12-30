@@ -57,7 +57,7 @@ pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.F
     }
 
     fn keep_set(req: KeepSetReq) -> std.Vec<KeepItem> fails { rpcbin.Fault } {
-        let ks = lab_services.set_keep(lab_services.keeps_file(paths), lab_build.repo_name(req.service), req.commit, req.note) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+        let ks = lab_services.set_keep(lab_services.keeps_file(paths), lab_services.KeepEntry { service: lab_build.repo_name(req.service), commit: req.commit.clone(), note: req.note.clone() }) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
         let out: std.Vec<KeepItem> = []
         for k in ks { out.push(to_keep(k)) }
         out

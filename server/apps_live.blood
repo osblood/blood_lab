@@ -9,7 +9,7 @@ pub layer AppsApi.Live(paths: lab_core.Paths): AppsApi needs { std.sys.Fs, std.s
             let names = lab_services.service_names(paths) catch { lab_services.ServicesError { text } => fail app_fault(text) }
             let out: std.Vec<AppItem> = []
             for a in lab_build.known_blood_apps() {
-                let s = lab_build.state_of(paths.clone(), a, names.clone())
+                let s = lab_build.state_of(paths, a, names)
                 out.push(AppItem {
                     app: s.app.clone(),
                     repo: s.repo.clone(),
@@ -37,7 +37,7 @@ pub layer AppsApi.Live(paths: lab_core.Paths): AppsApi needs { std.sys.Fs, std.s
             }
             let out: std.Vec<CleanLine> = []
             for a in picked {
-                let r = lab_build.clean_app(paths.clone(), a, req.dry)
+                let r = lab_build.clean_app(paths, a, req.dry)
                 out.push(CleanLine { app: a.app.clone(), lines: r.lines.clone(), problems: r.problems.clone() })
             }
             out

@@ -116,7 +116,7 @@ pub fn state_of(p: lab_core.Paths, a: BloodApp, names: Vec<str>) -> AppState nee
     for o in a.old { if o != a.service && names.contains(o) { s.old_kept.push(o.clone()) } }
     if a.server != "" {
         let at = if names.contains(a.server) { a.server.clone() } else if s.old_service { a.service.clone() } else if s.old_kept.len() > 0 { s.old_kept[0].clone() } else { "" }
-        s.state = if at == "" { "not kept" } else { (lab_services.service_status(p, at) catch { _ => lab_services.ServiceStatus {} }).state.clone() }
+        s.state = if at == "" { "not kept" } else { (lab_services.service_status(p, at) ?? lab_services.ServiceStatus {}).state.clone() }
     }
     s
 }

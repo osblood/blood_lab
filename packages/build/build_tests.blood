@@ -2,11 +2,11 @@ namespace lab_build.build_tests
 
 test "detect_kind distinguishes Blood, Rust, and unknown dirs" {
     provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("/a") catch { _ => () }
-        std.sys.write_text("/a/workspace.blood", "Workspace { members: [] }\n") catch { _ => () }
-        std.sys.Fs.make_dir_all("/b") catch { _ => () }
-        std.sys.write_text("/b/Cargo.toml", "[workspace]\n") catch { _ => () }
-        std.sys.Fs.make_dir_all("/c") catch { _ => () }
+        std.sys.Fs.make_dir_all("/a")?
+        std.sys.write_text("/a/workspace.blood", "Workspace { members: [] }\n")?
+        std.sys.Fs.make_dir_all("/b")?
+        std.sys.write_text("/b/Cargo.toml", "[workspace]\n")?
+        std.sys.Fs.make_dir_all("/c")?
 
         assert lab_build.detect_kind("/a") == lab_build.RepoKind.Blood
         assert lab_build.detect_kind("/b") == lab_build.RepoKind.Rust
@@ -82,6 +82,16 @@ priv layer Runs(line: str): std.sys.Process {
     fn exit(code: u8) { () }
 }
 
+/// A machine where every program fails, and says this.
+priv layer Fails(line: str): std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { std.sys.Output { status: .Code(2), stderr: line.clone(), stdout: "" } }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() { () }
+    fn exit(code: u8) { () }
+}
+
 test "old programs go only when the new ones are there, and nothing uses them" {
     let p = lab_core.paths_for_home("/none")
     let .Some(app) = lab_build.resolve_blood_app("hboard") else { assert false; return }
@@ -108,5 +118,36 @@ test "old programs go only when the new ones are there, and nothing uses them" {
             assert lab_build.clean_app(p, app, false).lines.is_empty()
             assert std.sys.Fs.exists("${p.bin}/hboard") ?? false
         }
+    } }
+}
+
+test "only what is wrong in the code is given to an agent, and a long error is cut" {
+    provide { std.sys.Host } { provide { std.sys.MemFs, Fails("bad `é` code") } {
+        std.sys.Fs.make_dir_all("/r")?
+        std.sys.write_text("/r/workspace.blood", "Workspace { members: [] }\n")?
+        std.sys.write_text("/r/Makefile", "build:\n")?
+        match (try lab_build.build_repo("/r", lab_build.BuildOptions {}, "/bin", .None)) {
+            .Err(lab_build.BuildError { text, in_code }) => { assert in_code && text.contains("bad `é` code") },
+            .Ok(_) => { assert false },
+        }
+        match (try lab_build.build_repo("/none", lab_build.BuildOptions {}, "/bin", .None)) {
+            .Err(lab_build.BuildError { in_code, .. }) => { assert !in_code },
+            .Ok(_) => { assert false },
+        }
+        assert (try lab_build.repair_once("lab", "/r", "bad", 1, 5)).is_err()
+    } }
+    let long = "é".repeat(15_000)
+    let asked = lab_build.repair_request("/r", long, 2, 5)
+    assert asked.contains("Attempt 2 of 5") && asked.contains("(cut off here)") && asked.len() < 22_000
+}
+
+test "a library is checked and not built, for it has no program" {
+    provide { std.sys.Host } { provide { std.sys.MemFs, Runs("") } {
+        std.sys.Fs.make_dir_all("/l")?
+        std.sys.write_text("/l/package.blood", "Package {\n    name: \"l\"\n    deps: []\n}\n")?
+        assert lab_build.build_repo("/l", lab_build.BuildOptions {}, "/bin", .None)?.len() == 2
+        assert !std.text.join(lab_build.build_repo("/l", lab_build.BuildOptions {}, "/bin", .None)?, "\n").contains("blood build")
+        std.sys.write_text("/l/package.blood", "Package {\n    name: \"l\"\n    entry: \"l.main\"\n}\n")?
+        assert std.text.join(lab_build.build_repo("/l", lab_build.BuildOptions {}, "/bin", .None)?, "\n").contains("blood build")
     } }
 }

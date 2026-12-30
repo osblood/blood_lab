@@ -1,0 +1,51 @@
+/// `hlab build --repair` and `--fix`: when the code does not build or its tests fail, an AI agent gets the error, may
+/// change the code, and it is built again. The agents are those of `lab agent`, in the order in which lab tries them.
+namespace lab_build
+
+/// More than this of an error helps nobody; the first errors say the most.
+priv const MOST: u64 = 20_000
+
+/// What the agent is asked.
+pub fn repair_request(dir: str, error: str, attempt: u64, most: u64) -> str {
+    let cut = if error.len() > MOST { "${error[0..error.floor_char_boundary(MOST)]}\n(cut off here)" } else { error.clone() }
+    "Fix the Blood repo $dir: its build or its tests fail with the error below. Attempt $attempt of $most.
+Read the skills blood and blood_use first. Fix the cause and nothing else. Do not weaken, skip or remove a test.
+Do not touch lib/, the Makefile or generated files (gen/): they come from elsewhere. Do not commit, push or install.
+When the cause is there and not in this repo, change nothing and say so.
+
+```
+$cut
+```"
+}
+
+/// What is changed in the checkout, to see whether an agent did anything. Nothing when git cannot say.
+pub fn changes_in(dir: str) -> Option<str> needs { std.sys.Process } {
+    let known: Option<str> = try run_step(dir, "git", ["diff", "HEAD"])
+    let new: Option<str> = try run_step(dir, "git", ["status", "--porcelain", "-uall"])
+    if known is .Some(k) && new is .Some(n) { .Some("$k\n$n") } else { .None }
+}
+
+/// One attempt. Gives the name of the agent that did it. `lab`: the program.
+pub fn repair_once(lab: str, dir: str, error: str, attempt: u64, most: u64) -> str needs { std.sys.Process } fails { BuildError } {
+    // As lab: first a fast model, and a strong one when that did not do it.
+    let model = if attempt <= 2 { "haiku" } else { "opus" }
+    let agents: Vec<Vec<str>> = [["--claude", "--model", model, "-y"], ["--agy"], ["--kimi"]]
+    let failed: Vec<str> = []
+    for a in agents {
+        let args: Vec<str> = ["agent"]
+        for x in a { args.push(x.clone()) }
+        args.push(repair_request(dir, error, attempt, most))
+        let c = std.sys.command(lab)
+        c.args = args
+        c.cwd = dir.clone()
+        c.stdout = .Inherit
+        c.stderr = .Inherit
+        c.timeout_ns = 1_800_000_000_000
+        let name = a[0][2..a[0].len()].clone()
+        match (try std.sys.Process.run_status(c)) {
+            .Ok(out) => { if out.status is .Code(0) { return name }; failed.push("$name failed") },
+            .Err(std.sys.IoError { kind, .. }) => failed.push("$name: $kind"),
+        }
+    }
+    fail BuildError { text: "no agent could try to repair it: ${std.text.join(failed, ", ")}" }
+}

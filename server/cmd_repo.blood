@@ -26,8 +26,9 @@ priv fn repo_words(sub: str) -> Option<(Vec<str>, Vec<str>, u64)> {
     let r: (Vec<str>, Vec<str>, u64) = match sub {
         "list" => (["--json", "--local"], ["--filter"], 1),
         "status" => (["--json"], [], 1),
-        "path" => ([], [], 1),
-        "coderoot" | "user" => (["--json"], [], 0),
+        "path" => (["--allow-missing"], [], 1),
+        "coderoot" => (["--json"], [], 1),
+        "user" => (["--json"], [], 0),
         "pull" => (["--all", "--no-commit"], [], 1),
         "commit" => ([], ["-m|--message"], 2),
         // It only ever pushes the one repo, so the last two are what it does anyway.
@@ -50,7 +51,7 @@ priv fn cmd_repo(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     let .Some((switches, values, most)) = repo_words(sub) else { return usage("repo", "does not know `$sub`") }
     let .Some(a) = read_args("repo $sub", args, 2, switches, values) else { return 2 }
     if too_many("repo $sub", a, most) { return 2 }
-    let needs_name: Vec<str> = ["path", "clone", "info", "new", "delete"]
+    let needs_name: Vec<str> = ["path", "clone", "new", "delete"]
     if needs_name.contains(sub) && a.words.is_empty() { return usage("repo $sub", "of which repo?") }
     if a.has("--all") && !a.words.is_empty() { return usage("repo $sub", "a NAME, or --all") }
     let p = lab_core.paths()
@@ -89,7 +90,16 @@ priv fn repo_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
             if json { command_line.say(std.json.encode(seen)); return 0 }
             for r in seen { command_line.say("${if r.dirty { "*" } else { " " }} ${lab_core.pad_right(r.name, 32)}  ${r.branch}") }
         },
-        "path" => { let dir = resolve_repo_dir(repos, target)?; command_line.say(std.sys.Fs.resolve(dir) ?? dir.clone()) },
+        "path" => {
+            let known = try resolve_repo_dir(repos, target)
+            if known is .Err(_) && a.has("--allow-missing") {
+                let parts = target.split("/")
+                command_line.say("${p.code}/${parts[parts.len() - 1]}")
+                return 0
+            }
+            let dir = resolve_repo_dir(repos, target)?
+            command_line.say(std.sys.Fs.resolve(dir) ?? dir.clone())
+        },
         "coderoot" => command_line.say(if json { std.json.encode(p.code) } else { p.code.clone() }),
         "branches" => return show_branches(resolve_repo_dir(repos, target)?, json)?,
         "branch" => {
@@ -129,6 +139,14 @@ priv fn repo_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
             command_line.say(if json { std.json.encode(rep) } else { "${if a.has("--dry-run") { "[dry-run]" } else { "✓" }} ${rep.summary}" })
         },
         "clone" => return cloned(p, target)?,
+        // Without ORG it is a checkout, and that knows where it is from.
+        "info" if !target.contains("/") => {
+            let url = lab_repo.run_git(resolve_repo_dir(repos, target)?, ["remote", "get-url", "origin"])?
+            let parts = lab_core.trim_end_matches(url.trim().replace(":", "/"), ".git").split("/")
+            if parts.len() < 2 { return failed("repo info", "cannot tell ORG/NAME from $url") }
+            let full = lab_core.Args { words: ["${parts[parts.len() - 2]}/${parts[parts.len() - 1]}"], given: a.given.clone() }
+            return forge_command(p, sub, full)?
+        },
         _ => return forge_command(p, sub, a)?,
     }
     0
@@ -143,7 +161,8 @@ priv fn show_branches(dir: str, json: bool) -> u8 needs { std.sys.Process, std.s
 }
 
 priv fn cloned(p: lab_core.Paths, spec: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } fails { lab_repo.RepoError } {
-    command_line.say("✓ cloned to ${lab_repo.clone_repo(p.code, forge_config(p).base_url, spec)?}")
+    let cfg = forge_config(p)
+    command_line.say("✓ cloned to ${lab_repo.clone_repo(p.code, cfg.base_url, spec)?}")
     0
 }
 
@@ -164,7 +183,7 @@ priv fn pull_all(repos: [lab_repo.LocalRepo]) -> u8 needs { std.sys.Process, std
 
 /// What the Forge does or knows.
 priv fn forge_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
-    needs { std.sys.Env, std.sys.Net, std.sys.Unix, std.sys.Stdio, http.Client } fails { lab_repo.RepoError }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client } fails { lab_repo.RepoError }
 {
     let json = a.has("--json")
     // Before the Forge is asked anything.
@@ -214,10 +233,15 @@ priv fn forge_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
             let parts = a.word(0).split("/")
             if parts.len() > 2 { return usage("repo new", "needs ORG/NAME") }
             let (org, name) = if parts.len() == 2 { (parts[0].clone(), parts[1].clone()) } else { ("", a.word(0)) }
-            // Who asks is no organisation for the Forge.
+            // For the Forge your own account is no organisation. Forgejo names are case-blind.
             if org != "" && lab_repo.to_lower(lab_repo.forge_whoami(cfg)?.login) == lab_repo.to_lower(org) { org = "" }
             let r = lab_repo.forge_create(cfg, org, name, a.value("--description") ?? "", !a.has("--public"), a.value("--branch") ?? "development")?
             command_line.say(if json { std.json.encode(r) } else { "✓ created ${r.full_name}, ${if r.private { "private" } else { "public" }} (${r.clone_url})" })
+            // And here, as lab does. What stands there already is left alone.
+            let dest = "${p.code}/$name"
+            if std.sys.Fs.exists(dest) ?? true { std.sys.Stdio.eprintln("not cloned: $dest is there already"); return 0 }
+            let at = lab_repo.clone_repo(p.code, cfg.base_url, r.full_name)?
+            if !json { command_line.say("✓ cloned to $at") }
         },
         _ => { lab_repo.forge_delete(cfg, a.word(0))?; command_line.say("✓ deleted ${a.word(0)}") },
     }

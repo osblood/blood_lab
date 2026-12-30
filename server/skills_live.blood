@@ -4,7 +4,7 @@ namespace lab.skills
 priv fn sk_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
 
 /// Every loaded skill, as the wire type.
-priv fn skills_list_all(paths: lab_core.Paths) -> std.Vec<SkillItem> needs { std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+priv fn skills_list_all(paths: lab_core.Paths) -> std.Vec<SkillItem> needs { std.sys.Fs } fails { rpcbin.Fault } {
     let roots = lab_skills.active_roots(paths.code) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }
     let res = lab_skills.load_from_roots(roots)
     let out: std.Vec<SkillItem> = []
@@ -15,21 +15,7 @@ priv fn skills_list_all(paths: lab_core.Paths) -> std.Vec<SkillItem> needs { std
 }
 
 pub layer SkillsApi.Live(paths: lab_core.Paths, home: str): SkillsApi needs { std.sys.Fs, std.sys.Process } {
-    fn skills_list() -> std.Vec<SkillItem> fails { rpcbin.Fault } {
-        let roots = lab_skills.active_roots(paths.code) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }
-        let res = lab_skills.load_from_roots(roots)
-        let out: std.Vec<SkillItem> = []
-        for s in res.skills {
-            out.push(SkillItem {
-                name: s.name.clone(),
-                source: s.source.clone(),
-                description: s.description.clone(),
-                tags: s.tags.clone(),
-                technology: s.technology.clone(),
-            })
-        }
-        out
-    }
+    fn skills_list() -> std.Vec<SkillItem> fails { rpcbin.Fault } { skills_list_all(paths)? }
 
     fn skills_validate() -> ValidationResult fails { rpcbin.Fault } {
         let roots = lab_skills.active_roots(paths.code) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }

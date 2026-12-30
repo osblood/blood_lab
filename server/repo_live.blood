@@ -53,6 +53,8 @@ pub layer RepoApi.Live(paths: lab_core.Paths): RepoApi needs { std.sys.Fs, std.s
 
     fn repo_push(name: str) -> str fails { rpcbin.Fault } {
         let dir = resolve_dir(paths, name)?
-        lab_repo.run_git(dir, ["push"]) catch { lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+        // With all the checks of `hlab repo push`.
+        let rep = lab_repo.push_repo(dir, lab_repo.PushOptions {}, false) catch { lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+        rep.summary
     }
 }

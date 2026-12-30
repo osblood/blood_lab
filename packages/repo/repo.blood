@@ -14,11 +14,11 @@ pub struct LocalRepo {
 /// List every direct git checkout under `code_root`, sorted by name.
 pub fn scan_local_repos(code_root: str) -> Vec<LocalRepo> needs { std.sys.Fs } {
     let out: Vec<LocalRepo> = []
-    let entries = std.sys.Fs.list(code_root) catch { _ => return out }
+    let entries = std.sys.Fs.list(code_root) ?? []
     for e in entries {
         if e.kind != std.sys.FileKind.Dir || e.name.starts_with(".") { continue }
         let full = "$code_root/${e.name}"
-        let has_git = std.sys.Fs.exists("$full/.git") catch { _ => false }
+        let has_git = std.sys.Fs.exists("$full/.git") ?? false
         if has_git {
             out.push(LocalRepo { name: e.name.clone(), path: full })
         }
@@ -118,17 +118,10 @@ pub fn filter_repos(repos: [LocalRepo], text: str) -> Vec<LocalRepo> {
 
 /// Populate `branch` and `dirty` on a `LocalRepo`.
 pub fn inspect_repo(r: LocalRepo) -> LocalRepo needs { std.sys.Process } {
-    let branch = run_git(r.path, ["rev-parse", "--abbrev-ref", "HEAD"]) catch { _ => "" }
-    let st = run_git(r.path, ["status", "--porcelain"]) catch { _ => "" }
+    let branch = run_git(r.path, ["rev-parse", "--abbrev-ref", "HEAD"]) ?? ""
+    let st = run_git(r.path, ["status", "--porcelain"]) ?? ""
     LocalRepo { name: r.name.clone(), path: r.path.clone(), branch, dirty: !st.is_empty() }
 }
 
 /// ASCII lowercase helper.
-pub fn to_lower(s: str) -> str {
-    let b = std.bytes.Bytes.with_capacity(s.len())
-    for c in std.bytes.of_str(s) {
-        let lo = if c >= 65 && c <= 90 { c + 32 } else { c }
-        b.push_byte(lo)
-    }
-    b.to_str() catch { _ => s.clone() }
-}
+pub fn to_lower(s: str) -> str { std.text.lower(s) }

@@ -51,7 +51,38 @@ priv fn cmd_apps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
 }
 
 /// What `hlab build` was asked for, next to the steps of the build itself.
-priv struct BuildAsk { pub steps: lab_build.BuildOptions, pub fast: bool = false, pub dry: bool = false }
+@derive(Copy)
+priv struct BuildAsk { pub steps: lab_build.BuildOptions, pub fast: bool = false, pub dry: bool = false, pub repairs: u64 = 0 }
+
+/// Builds, and when it is the code that fails an agent may change it, at most `repairs` times.
+priv fn build_or_repair(p: lab_core.Paths, at: str, opts: lab_build.BuildOptions, app: Option<lab_build.BloodApp>, repairs: u64) -> Vec<str>
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { lab_build.BuildError }
+{
+    let attempt: u64 = 0
+    let before = ""
+    let was: Option<str> = .None
+    while true {
+        match (try lab_build.build_repo(at, opts, p.bin, app)) {
+            .Ok(lines) => { if attempt > 0 { command_line.say("✓ repaired in $attempt attempt(s), nothing is committed: git -C $at diff") }; return lines },
+            .Err(lab_build.BuildError { text, in_code }) => {
+                let now: Option<str> = if repairs > 0 { lab_build.changes_in(at) } else { .None }
+                // The same error and nothing changed: another attempt gives the same.
+                let stuck = attempt > 0 && text == before && now is .Some(_) && now == was
+                if !in_code || attempt >= repairs || stuck {
+                    fail lab_build.BuildError { text: if attempt > 0 { "$text\nnot repaired in $attempt attempt(s); what the agent changed is still there: git -C $at diff" } else { text } }
+                }
+                before = text.clone()
+                was = now
+                attempt += 1
+                std.sys.Stdio.eprintln("$text\n→ repair, attempt $attempt of $repairs")
+                let lab = "${p.host_bin}/lab"
+                let who = lab_build.repair_once(if lab_build.is_program(lab) { lab } else { "lab" }, at, text, attempt, repairs)?
+                command_line.say("→ $who is done, building again")
+            },
+        }
+    }
+    []
+}
 
 /// Builds one repo, and takes away the old names of its app. True: all went well.
 priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask: BuildAsk) -> bool
@@ -66,6 +97,7 @@ priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask:
         if !(std.sys.Fs.exists(at) ?? false) { steps.push("clone") } else if opts.pull { steps.push("pull") }
         if opts.run_tests && !opts.check_only { steps.push("make test") }
         steps.push("make $target")
+        if ask.repairs > 0 { steps.push("let an agent repair it, at most ${ask.repairs} times") }
         if opts.restart { steps.push(if ask.fast { "kill and start" } else { "restart" }) } else if opts.start { steps.push("start") }
         command_line.say("$name: would ${std.text.join(steps, ", ")} in $at")
         return true
@@ -84,10 +116,10 @@ priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask:
         } else if opts.pull {
             command_line.say(lab_repo.run_git(at, ["pull", "--ff-only"]) catch { lab_repo.RepoError { text } => fail lab_build.BuildError { text } })
         }
-        for l in lab_build.build_repo(at, opts, p.bin, app)? { command_line.say(l) }
+        for l in build_or_repair(p, at, opts, app, ask.repairs)? { command_line.say(l) }
         if kills && app is .Some(a) && a.server != "" {
             // One that does not run cannot be killed, and is then started.
-            let _ = lab_services.service_action(p, a.server, "kill") catch { lab_services.ServicesError { .. } => "" }
+            let _ = lab_services.service_action(p, a.server, "kill") ?? ""
         }
     } catch { lab_build.BuildError { text } => { std.sys.Stdio.eprintln("✗ $name: $text"); return false } }
     if kills && !(app is .Some(a) && a.server == "") {
@@ -95,7 +127,7 @@ priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask:
         if one_service(p, "restart", word, false) != 0 { return false }
     }
     if app is .Some(a) && target == "install" { return cleaned(p, a, false) }
-    if target != "check" { command_line.say("✓ built $name in $at/target (--install puts it in ${p.bin})") }
+    if target != "check" && !lab_build.is_library(at) { command_line.say("✓ built $name in $at/target (--install puts it in ${p.bin})") }
     true
 }
 
@@ -103,7 +135,7 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     let p = lab_core.paths()
     let .Some(o) = read_args("build", args, 1, [
         "--check", "--release", "--install", "--no-install", "--start", "--restart", "--fast", "--test", "--no-test",
-        "-u|--pull", "--no-pull", "--force", "--no-farm", "--dry-run", "--all", "--list", "--json",
+        "-u|--pull", "--no-pull", "--force", "--no-farm", "--dry-run", "--all", "--list", "--json", "-v|--verbose", "--repair", "--fix",
     ], []) else { return 2 }
     if o.has("--json") && !o.has("--list") { return usage("build", "--json goes with --list") }
     if o.has("--list") { return cmd_apps(if o.has("--json") { ["apps", "list", "--json"] } else { ["apps", "list"] }) }
@@ -119,8 +151,13 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
             run_tests: o.has("--test"), check_only: o.has("--check"), pull: o.has("--pull"),
         },
         fast: o.has("--fast"), dry: o.has("--dry-run"),
+        // As in lab.
+        repairs: if o.has("--fix") { 20 } else if o.has("--repair") { 5 } else { 0 },
     }
-    let targets: Vec<str> = o.words.clone()
+    // Also `a,b`, as in lab.
+    let targets: Vec<str> = []
+    for w in o.words { for t in w.split(",") { if t.trim() != "" { targets.push(t.trim().clone()) } } }
+    if targets.is_empty() && !o.words.is_empty() { return usage("build", "which repo?") }
     // The word `all` too, as before.
     let all = o.has("--all") || targets == ["all"]
     if o.has("--all") && !targets.is_empty() { return usage("build", "a NAME, or --all") }

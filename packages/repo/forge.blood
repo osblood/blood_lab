@@ -42,7 +42,7 @@ priv fn url_encode_query(s: str) -> str {
             out.push_str("%${std.enc.hex_str([b])}")
         }
     }
-    out.to_str() catch { _ => s.clone() }
+    out.to_str() ?? s.clone()
 }
 
 priv fn forge_send(cfg: ForgeConfig, req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { RepoError } {
@@ -55,7 +55,7 @@ priv fn forge_send(cfg: ForgeConfig, req: http.ClientRequest) -> http.ClientResp
     match results[0] {
         .Ok(resp) => {
             if resp.status >= 400 {
-                let msg = (std.text.from_utf8(resp.body.clone()) catch { _ => "" }).trim().clone()
+                let msg = (std.text.from_utf8(resp.body) ?? "").trim().clone()
                 fail RepoError { text: "Forgejo HTTP ${resp.status}: $msg" }
             }
             resp.clone()

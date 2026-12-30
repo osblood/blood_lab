@@ -2,9 +2,9 @@ namespace lab_skills.skills_tests
 
 priv fn write_skill(root: str, rel: str, name: str, body: str, toml_text: str) needs { std.sys.Fs } {
     let d = "$root/$rel"
-    std.sys.Fs.make_dir_all(d) catch { _ => () }
-    std.sys.write_text("$d/$name.md", body) catch { _ => () }
-    std.sys.write_text("$d/$name.toml", toml_text) catch { _ => () }
+    std.sys.Fs.make_dir_all(d) ?? ()
+    std.sys.write_text("$d/$name.md", body) ?? ()
+    std.sys.write_text("$d/$name.toml", toml_text) ?? ()
 }
 
 test "multi-root load resolves cross-repo links and blood technology" {
@@ -52,4 +52,14 @@ test "agy rendering rewrites skill refs to kebab-case" {
     let md = lab_skills.render_skill_md("blood_hero_ui", "UI: Blood", "See /skill:blood_use and /skill:blood_ui_debug.\n", true)
     assert md.contains("name: blood-hero-ui")
     assert md.contains("See /skill:blood-use and /skill:blood-ui-debug.")
+}
+
+test "a skills folder that is not there is an issue, so that a sync removes nothing" {
+    provide { std.sys.MemFs } {
+        let roots = [lab_skills.RootSpec { name: "hero_skills", path: "/code/none" }]
+        assert lab_skills.load_from_roots(roots).issues.len() == 1
+        std.sys.Fs.make_dir_all("/home/.claude/skills/lab")?
+        assert (try lab_skills.sync_to_home(roots, "/home", "", lab_skills.SyncOptions {})).is_err()
+        assert std.sys.Fs.exists("/home/.claude/skills/lab")?
+    }
 }

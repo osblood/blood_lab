@@ -62,7 +62,7 @@ priv fn note_of(raw: str, repo: str) -> str {
 
 /// Load all pinned keeps from `path`. Missing file returns an empty list.
 pub fn load_keeps(path: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { ServicesError } {
-    if !(std.sys.Fs.exists(path) catch { _ => false }) { return [] }
+    if !(std.sys.Fs.exists(path) ?? false) { return [] }
     let raw = std.sys.Fs.read_text(path) catch {
         std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot read $path: $kind" },
         _ => fail ServicesError { text: "invalid UTF-8 in $path" },
@@ -113,7 +113,7 @@ pub fn save_keeps(path: str, entries: [KeepEntry]) needs { std.sys.Fs } fails { 
         }
         return ()
     }
-    let parent = std.path.parent(path) catch { _ => "" }
+    let parent = std.path.parent(path) ?? ""
     if !parent.is_empty() {
         std.sys.Fs.make_dir_all(parent) catch {
             std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot create $parent: $kind" }
@@ -132,8 +132,8 @@ priv fn sorted(entries: Vec<KeepEntry>) -> Vec<KeepEntry> {
 }
 
 /// Keeps one repo at a build, next to those that are kept already.
-pub fn set_keep(path: str, service: str, commit: str, note: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { ServicesError } {
-    let one = KeepEntry { service: keep_repo(service)?, commit: keep_tag(commit)?, note: note.clone() }
+pub fn set_keep(path: str, keep: KeepEntry) -> Vec<KeepEntry> needs { std.sys.Fs } fails { ServicesError } {
+    let one = KeepEntry { service: keep_repo(keep.service)?, commit: keep_tag(keep.commit)?, note: keep.note.clone() }
     let next: Vec<KeepEntry> = [one.clone()]
     for k in load_keeps(path)? { if k.service != one.service { next.push(KeepEntry { service: k.service.clone(), commit: keep_tag(k.commit)?, note: k.note.clone() }) } }
     let all = sorted(next)
