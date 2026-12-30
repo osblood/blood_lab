@@ -52,6 +52,12 @@ priv fn run_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Pro
     out.stdout.clone()
 }
 
+priv fn with_login(args: Vec<str>) -> Vec<str> needs { std.sys.Process } {
+    let all = lab_core.git_login()
+    for a in args { all.push(a.clone()) }
+    all
+}
+
 /// Ensure a known [[BloodApp]] repo exists under `code_dir`:
 /// - If missing: clones `${FORGE_URL}/${app.org}/${app.repo}.git` onto `app.branch`.
 /// - If present and `pull` is true: fetches `origin/${app.branch}` and fast-forwards when
@@ -64,7 +70,7 @@ pub fn ensure_blood_app_repo(code_dir: str, app: BloodApp, pull: bool) -> (str, 
         std.sys.Fs.make_dir_all(code_dir.clone()) catch { _ => () }
         let url = "${forge_base_url()}/${app.org}/${app.repo}.git"
         log.push("→ cloning ${app.org}/${app.repo} (branch ${app.branch}) into $dir")
-        let _ = run_step(code_dir, "git", ["clone", "--branch", app.branch.clone(), url, dir.clone()])?
+        let _ = run_step(code_dir, "git", with_login(["clone", "--branch", app.branch.clone(), url, dir.clone()]))?
         return (dir, log)
     }
     if pull {
@@ -74,7 +80,7 @@ pub fn ensure_blood_app_repo(code_dir: str, app: BloodApp, pull: bool) -> (str, 
             return (dir, log)
         }
         log.push("→ updating ${app.repo} (branch ${app.branch})")
-        let fetch_res = try run_step(dir.clone(), "git", ["fetch", "origin", app.branch.clone()])
+        let fetch_res = try run_step(dir.clone(), "git", with_login(["fetch", "origin", app.branch.clone()]))
         if fetch_res is .Err(_) {
             log.push("⚠ git fetch failed for ${app.repo}; building local tree")
             return (dir, log)

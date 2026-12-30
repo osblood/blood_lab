@@ -9,17 +9,18 @@ priv const OWN: str = "
   init [--dry-run]                         verify dirs, hero_proc, hero_router, and sync skills
   path [--shell bash|zsh|sh|json]          derived $$HOME/hero shell exports
   cd [QUERY]                               best local repo match under $$PATH_CODE
-  secrets status | list [PAT] | get K | set K [V] | delete K | exists K | unlock
+  secrets status | list [PAT] | get K | show K | set K [V|-] | delete K | exists K | unlock
   skills sync [--dry-run] | list | check | validate | get N | show N | find Q | search-* Q
-  repo list | status | path N | pull [N] | commit [N] -m M | push [N|all] [-m M] [--dry-run] | branch | clone | user | find | info | new | delete
+  repo list | status | path N | pull [N|all] | commit [N] -m M | push [N|all] [-m M] [--dry-run] | branch | clone | user | find | info | new | delete
   build [NAME...|all] [--list] [--check] [--release] [--no-install] [--no-pull] [--restart] [--no-test]
   apps list [--json] | names | clean [NAME...] [--dry-run]
                                            the Blood apps here; clean takes old programs and old names in hero_proc away
-  service list | status [N] | start N | stop N | restart N | kill N | logs N [-n L]
+  service list | status [N] | start N | stop N | restart N | kill N | logs N [-n L] [-f]
   proc alive | status | list
-  keep list | set SVC COMMIT [--note TEXT] | clear SVC
+  keep list | set REPO COMMIT [--note TEXT] | clear REPO
   tools infocheck [NAME|.] [--json]
   agent [--claude|--kimi|--agy] [ARGS...]
+  help CMD                                 more about one of these; the same as CMD --help
 "
 
 priv fn about(carried: rpcbin.Carried) -> command_line.About {
@@ -71,13 +72,21 @@ priv fn serve(about: command_line.About) -> u8
 }
 
 /// The program's work with its arguments. `bin/` is the root: it grants the machine and the layers.
-pub fn run(args: Vec<str>) -> u8 needs { lab.Inside, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
+pub fn run(args: Vec<str>) -> u8 needs { lab.Inside, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
 
         let about = about(carried())
         if command_line.standard(about, args) is .Some(code) { return code }
         if args == ["--server"] { return provide { std.sys.Signals.Live } { serve(about) } }
         if args.is_empty() { return 0 }
         let cmd = args[0]
+        if cmd == "help" {
+            if args.len() == 1 { return command_line.standard(about, ["--help"]) ?? 0 }
+            if help_of(args[1]) is .Some(text) { command_line.say(text); return 0 }
+            return stopped_by("help", Failed { text: "there is no command '${args[1]}'" })
+        }
+        // Before anything runs: asking for help must never do the thing.
+        if asks_help(args) && help_of(cmd) is .Some(text) { command_line.say(text); return 0 }
+        if cmd == "git-credential" { return cmd_git_credential(args) }
         if cmd == "init" { return cmd_init(args) }
         if cmd == "path" { return cmd_path(args) }
         if cmd == "cd" { return cmd_cd(args) }
@@ -91,6 +100,7 @@ pub fn run(args: Vec<str>) -> u8 needs { lab.Inside, std.sys.Stdio, std.sys.Cloc
         if cmd == "keep" { return cmd_keep(args) }
         if cmd == "tools" { return cmd_tools(args) }
         if cmd == "agent" { return cmd_agent(args) }
-        command_line.wrong_command(NAME)
+        std.sys.Stdio.eprintln("hlab does not know '$cmd', see: hlab --help")
+        2
 
 }

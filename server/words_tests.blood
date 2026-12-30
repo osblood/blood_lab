@@ -1,0 +1,58 @@
+namespace lab
+
+priv fn read(args: Vec<str>) -> Words fails { Failed } { read_words(args, 1, 2, ["--json", "--follow -f"], ["--message -m"])? }
+
+test "options are read under all their names, and words around them" {
+    let w = read(["x", "one", "-f", "-m", "a b", "two"])?
+    assert w.words == ["one", "two"] && w.has("--follow") && !w.has("--json")
+    assert w.value("--message") == .Some("a b")
+    assert read(["x", "--message=a=b"])?.value("--message") == .Some("a=b")
+    assert read(["x", "-", "--", "--json"])?.words == ["-", "--json"]
+}
+
+test "what a command does not know is refused, not passed over" {
+    let all: Vec<Vec<str>> = [["x", "--local"], ["x", "-m"], ["x", "--json=1"], ["x", "a", "b", "c"]]
+    for bad in all {
+        let code: u8 = try { let _ = read(bad)?; 0u8 } catch { Failed { code, .. } => code }
+        assert code == 2
+    }
+}
+
+test "asking for help is seen before a command runs, and each command has help" {
+    assert asks_help(["init", "--help"]) && asks_help(["build", "-h"]) && asks_help(["repo", "push", "--help"])
+    assert asks_help(["agent", "--help"]) && !asks_help(["agent", "--claude", "--help"])
+    assert !asks_help(["init"]) && !asks_help(["repo", "commit", ".", "--", "--help"])
+    for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "service", "services", "proc", "keep", "tools", "agent"] { assert help_of(c) is .Some(_) }
+    assert help_of("bogus") is .None
+}
+
+priv fn ask(args: Vec<str>) -> (str, str) fails { Failed } { verb_and_name(read_words(args, 1, 2, ["--json", "--restart", "--status"], [])?)? }
+
+test "a service is named before or after what to do with it" {
+    let same: Vec<Vec<str>> = [["service", "restart", "hboard"], ["service", "hboard", "restart"], ["service", "hboard", "--restart"]]
+    for args in same { assert ask(args)? == ("restart", "hboard") }
+    assert ask(["service", "status", "--json"])? == ("status", "")
+    assert (try ask(["service", "hboard"])).is_err()
+    assert (try ask(["service", "hboard", "--restart", "--status"])).is_err()
+}
+
+test "only the first word names the agent, all others go to it" {
+    assert agent_of(["agent"]) == ("claude", [])
+    assert agent_of(["agent", "--kimi", "-p", "--agy"]) == ("kimi", ["-p", "--agy"])
+    assert agent_of(["agent", "-p", "hi"]) == ("claude", ["-p", "hi"])
+}
+
+test "the token of the Forge goes to the Forge only, and only over https" {
+    let forge = "https://forge.ourworld.tf"
+    assert is_for_forge("protocol=https\nhost=forge.ourworld.tf\n", forge)
+    assert !is_for_forge("protocol=http\nhost=forge.ourworld.tf\n", forge)
+    assert !is_for_forge("protocol=https\nhost=forge.ourworld.tf.evil.com\n", forge)
+    assert !is_for_forge("protocol=https\nhost=github.com\n", forge)
+    assert !is_for_forge("protocol=https\nhost=forge.ourworld.tf\n", "http://forge.ourworld.tf")
+}
+
+test "of a piped value only the end of the line goes" {
+    assert without_line_end("a b \r\n") == "a b "
+    assert without_line_end("a\n\n") == "a\n"
+    assert without_line_end("") == ""
+}

@@ -146,7 +146,7 @@ priv fn pin_libs(dir: str) needs { std.sys.Process } fails { RepoError } {
 }
 
 /// Clone a Forgejo repo (`org/name` or full URL) into `$code_root/<name>`.
-pub fn clone_repo(code_root: str, forge_url: str, spec: str, token: str) -> str needs { std.sys.Process, std.sys.Fs } fails { RepoError } {
+pub fn clone_repo(code_root: str, forge_url: str, spec: str) -> str needs { std.sys.Process, std.sys.Fs } fails { RepoError } {
     let base = lab_core.trim_end_matches(forge_url, "/")
     let url = if spec.starts_with("http://") || spec.starts_with("https://") || spec.starts_with("git@") {
         spec.clone()
@@ -162,24 +162,13 @@ pub fn clone_repo(code_root: str, forge_url: str, spec: str, token: str) -> str 
     if std.sys.Fs.exists(dest) catch { _ => false } {
         fail RepoError { text: "destination already exists: $dest" }
     }
-    let clone_url = if !token.is_empty() && url.starts_with("https://") {
-        "https://oauth2:$token@${url[8..url.len()]}"
-    } else {
-        url.clone()
-    }
+    let args = lab_core.git_login()
+    for a in ["clone", url, dest.clone()] { args.push(a.clone()) }
     let out = std.sys.Process.run_status(std.sys.Command {
-        args: ["clone", clone_url, dest.clone()],
-        timeout_ns: 180_000_000_000,
+        args,
+        timeout_ns: 1_800_000_000_000,
         ..std.sys.command("git")
     }) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run git clone: $kind" } }
-    if !(out.status is .Code(0)) {
-        // Never leak token in error output
-        let safe_err = "${out.stderr}".replace(token, "***").trim().clone()
-        fail RepoError { text: "git clone failed for $spec: $safe_err" }
-    }
-    // Reset origin URL without embedded token
-    if !token.is_empty() && url.starts_with("https://") {
-        let _ = run_git(dest, ["remote", "set-url", "origin", url]) catch { _ => "" }
-    }
+    if !(out.status is .Code(0)) { fail RepoError { text: "git clone failed for $spec: ${out.stderr.trim()}" } }
     dest
 }

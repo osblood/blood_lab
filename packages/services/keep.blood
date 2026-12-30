@@ -1,10 +1,14 @@
-/// Service binary pin management (`$PATH_VAR/lab/keeps.toml`).
-/// Matches Rust `hero_lab` keeps contract so pinned services are never overwritten by updates.
+/// Pins of repos (`$PATH_VAR/lab/keeps.toml`): what is installed of them stays as it is.
+///
+/// `lab` reads the same file, and refuses every install when it cannot: one line per repo, `<repo> = "build-<sha12>"`,
+/// and nothing else. A note stands behind it as a comment, which `lab` drops when it writes the file.
 namespace lab_services
 
 @derive(std.Json, Eq)
 pub struct KeepEntry {
+    /// The bare name of the repo.
     pub service: str,
+    /// `build-<12 hex>`
     pub commit: str,
     pub note: str = "",
 }
@@ -35,6 +39,7 @@ pub fn load_keeps(path: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { Serv
     let out: Vec<KeepEntry> = []
     if doc is .Table { entries } {
         for e in entries {
+            // hlab before December 30, 2026 wrote a table for each: read once more, and gone at the next write.
             if e.value is .Table { .. } {
                 let commit = toml_str(e.value, "commit")
                 let note = toml_str(e.value, "note")
@@ -42,7 +47,7 @@ pub fn load_keeps(path: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { Serv
                     out.push(KeepEntry { service: e.key.clone(), commit, note })
                 }
             } else if e.value is .Str { v } {
-                out.push(KeepEntry { service: e.key.clone(), commit: v.clone() })
+                out.push(KeepEntry { service: e.key.clone(), commit: v.clone(), note: note_of(raw, e.key) })
             }
         }
     }
@@ -50,20 +55,55 @@ pub fn load_keeps(path: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { Serv
     out
 }
 
-/// Render keeps list as clean TOML.
-pub fn render_keeps(entries: [KeepEntry]) -> str {
-    let lines: Vec<str> = ["# Managed by blood_lab keep — pinned service commits"]
-    for k in entries {
-        lines.push("")
-        lines.push("[${k.service}]")
-        lines.push("commit = ${std.json.encode(k.commit)}")
-        if !k.note.is_empty() { lines.push("note = ${std.json.encode(k.note)}") }
-    }
-    "${std.text.join(lines, "\n")}\n"
+/// A commit or a tag as `lab` wants it: `build-` and the first 12 letters of the commit.
+pub fn keep_tag(commit: str) -> str fails { ServicesError } {
+    let given = commit.trim()
+    let hex = if given.starts_with("build-") { given[6..given.len()].clone() } else { given.clone() }
+    let good = hex.len() >= 12 && hex.len() <= 40 && (hex.len() == 12 || !given.starts_with("build-"))
+    for b in std.bytes.of_str(hex) { if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) { good = false } }
+    if !good { fail ServicesError { text: "'$given' is no commit: give 12 or more letters of it (0-9, a-f), or build-<12 of them>" } }
+    "build-${hex[0..12]}"
 }
 
-/// Persist keeps atomically to `path`.
+/// `owner/repo` or `repo` as the bare name, when it can be kept.
+pub fn keep_repo(name: str) -> str fails { ServicesError } {
+    let parts = name.trim().split("/")
+    let bare = parts[parts.len() - 1].clone()
+    let good = parts.len() <= 2 && bare != "" && bare != "." && bare != ".."
+    for b in std.bytes.of_str(bare) { if !((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 46 || b == 45) { good = false } }
+    if !good { fail ServicesError { text: "'$name' is no name of a repo" } }
+    if bare == "hero_lab" { fail ServicesError { text: "hero_lab cannot be kept: lab updates itself" } }
+    bare
+}
+
+/// The file as `lab` reads it.
+pub fn render_keeps(entries: [KeepEntry]) -> str {
+    let out = ""
+    for k in entries {
+        // A name with a dot is a table in TOML when it has no quotes.
+        out.push("${if k.service.contains(".") { std.json.encode(k.service) } else { k.service.clone() }} = ${std.json.encode(k.commit)}")
+        if !k.note.is_empty() { out.push(" # ${k.note.replace("\n", " ").replace("\r", " ")}") }
+        out.push("\n")
+    }
+    out
+}
+
+/// The notes: what stands as a comment behind a pin.
+priv fn note_of(raw: str, service: str) -> str {
+    for l in raw.lines() {
+        if !(l.starts_with("$service = ") || l.starts_with("\"$service\" = ")) { continue }
+        let parts = l.split("\" # ")
+        if parts.len() > 1 { return std.text.join(parts.slice(1, parts.len()), "\" # ") }
+    }
+    ""
+}
+
+/// Persist keeps atomically to `path`. Without any, the file goes.
 pub fn save_keeps(path: str, entries: [KeepEntry]) needs { std.sys.Fs } fails { ServicesError } {
+    if entries.is_empty() {
+        if std.sys.Fs.exists(path) ?? false { std.sys.Fs.remove(path) catch { std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot remove $path: $kind" } } }
+        return ()
+    }
     let parent = std.path.parent(path) catch { _ => "" }
     if !parent.is_empty() {
         std.sys.Fs.make_dir_all(parent) catch {
@@ -75,18 +115,23 @@ pub fn save_keeps(path: str, entries: [KeepEntry]) needs { std.sys.Fs } fails { 
     }
 }
 
-/// Pin `service` to `commit` (replaces any existing pin for that service).
+/// Pin the repo `service` to `commit` (replaces any existing pin of it).
 pub fn set_keep(path: str, service: str, commit: str, note: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { ServicesError } {
-    if service.trim().is_empty() || commit.trim().is_empty() {
-        fail ServicesError { text: "keep set requires both <service> and <commit>" }
-    }
-    let cur = load_keeps(path)?
+    let repo = keep_repo(service)?
+    let tag = keep_tag(commit)?
     let next: Vec<KeepEntry> = []
-    for k in cur { if k.service != service { next.push(k.clone()) } }
-    next.push(KeepEntry { service: service.clone(), commit: commit.clone(), note: note.clone() })
-    next.sort_by { a, b => if a.service < b.service { .Less } else if a.service > b.service { .Greater } else { .Equal } }
+    // The others are written again too, so they must be good for `lab` as well.
+    for k in load_keeps(path)? { if k.service != repo { next.push(KeepEntry { service: keep_repo(k.service)?, commit: keep_tag(k.commit)?, note: k.note.clone() }) } }
+    next.push(KeepEntry { service: repo, commit: tag, note: note.trim().clone() })
+    next.sort_by { a, b => a.service.cmp(b.service) }
     save_keeps(path, next)?
     next
+}
+
+/// The tag a repo is kept at, if it is.
+pub fn kept_at(path: str, repo: str) -> Option<str> needs { std.sys.Fs } fails { ServicesError } {
+    for k in load_keeps(path)? { if k.service == repo { return .Some(k.commit.clone()) } }
+    .None
 }
 
 /// Remove a pin for `service`. Returns true if an entry existed and was removed.

@@ -12,10 +12,13 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("hlab skills: $text"); return 1 }
     }
     let sub = args[1]
-    let as_json = args.contains("--json")
+    // What each takes: a word, or none.
+    let alone: Vec<str> = ["sync", "validate", "check", "list"]
+    let w = read_words(args, 2, if alone.contains(sub) { 0 } else { 1 }, if sub == "sync" { ["--dry-run", "--json"] } else { ["--json"] }, []) catch { Failed { text, code } => return stopped_by("skills $sub", Failed { text, code }) }
+    let as_json = w.has("--json")
 
     if sub == "sync" {
-        let dry = args.contains("--dry-run")
+        let dry = w.has("--dry-run")
         let hero_head = lab_repo.head_sha("${p.code}/hero_skills")
         let blood_head = lab_repo.head_sha("${p.code}/blood_skills")
         let stamp = lab_skills.combine_stamp(hero_head, if blood_head.is_empty() { .None } else { .Some(blood_head) })
@@ -30,6 +33,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         command_line.say("${prefix}synced ${rep.total_skills} skill(s) (${std.text.join(rep.sources, ", ")})")
         command_line.say("  claude:  ${rep.claude_dir} (${rep.written_claude} written)")
         command_line.say("  agy:     ${rep.agy_dir} (${rep.written_agy} written)")
+        for n in rep.notes { command_line.say("  note:    $n") }
         if rep.removed_stale > 0 { command_line.say("  pruned:  ${rep.removed_stale} stale dir(s)") }
         if !rep.stamp.is_empty() { command_line.say("  stamp:   ${rep.stamp}") }
         return 0
@@ -83,11 +87,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         return 0
     }
 
-    if args.len() < 3 {
-        std.sys.Stdio.eprintln("hlab skills $sub: missing argument")
-        return 2
-    }
-    let arg = args[2]
+    let arg = w.need(0, "a word") catch { Failed { text, code } => return stopped_by("skills $sub", Failed { text, code }) }
 
     if sub == "get" {
         for s in res.skills {

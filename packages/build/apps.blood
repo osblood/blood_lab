@@ -68,6 +68,11 @@ pub fn proc_name(query: str) -> str {
     if resolve_blood_app(query) is .Some(a) && a.server != "" { a.server.clone() } else { query.clone() }
 }
 
+/// The repo to keep (`hlab keep`): that of a Blood app, else what was given.
+pub fn repo_name(query: str) -> str {
+    if resolve_blood_app(query) is .Some(a) { a.repo.clone() } else { query.clone() }
+}
+
 /// A file that may go: a plain name, never one of the Rust programs, never one that is in use for an app.
 pub fn may_remove(name: str) -> bool {
     if name == "" || name.contains("/") || name.starts_with(".") || name.starts_with("hero") { return false }

@@ -20,3 +20,9 @@ test "render_path_exports emits bash and json" {
     let js = lab_core.render_path_exports(p, "json") catch { _ => "" }
     assert js.contains("\"/home/alice/hero/code\"")
 }
+
+test "host_of finds the host of a URL" {
+    assert lab_core.host_of("https://forge.ourworld.tf/a/b") == "forge.ourworld.tf"
+    assert lab_core.host_of("https://me@forge.ourworld.tf:8443") == "forge.ourworld.tf:8443"
+    assert lab_core.host_of("forge.ourworld.tf") == "forge.ourworld.tf"
+}

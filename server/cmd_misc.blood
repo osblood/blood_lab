@@ -2,16 +2,8 @@
 namespace lab
 
 priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
-    let shell = "bash"
-    let i: u64 = 1
-    while i < args.len() {
-        if args[i] == "--shell" && i + 1 < args.len() {
-            shell = args[i + 1].clone()
-            i += 2
-        } else {
-            i += 1
-        }
-    }
+    let w = read_words(args, 1, 0, [], ["--shell"]) catch { Failed { text, code } => return stopped_by("path", Failed { text, code }) }
+    let shell = w.value("--shell") ?? "bash"
     let text = lab_core.render_path_exports(lab_core.paths(), shell) catch {
         lab_core.CoreError { text } => { std.sys.Stdio.eprintln("hlab path: $text"); return 2 }
     }
@@ -21,34 +13,41 @@ priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
 
 priv fn cmd_cd(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let p = lab_core.paths()
-    if args.len() < 2 {
+    let w = read_words(args, 1, 1, [], []) catch { Failed { text, code } => return stopped_by("cd", Failed { text, code }) }
+    if w.words.is_empty() {
         command_line.say(p.code)
         return 0
     }
+    let query = w.words[0].clone()
     let repos = lab_repo.scan_local_repos(p.code)
-    match lab_repo.best_cd_match(repos, args[1]) {
+    match lab_repo.best_cd_match(repos, query) {
         .Some(hit) => { command_line.say(hit.path); 0 },
-        .None => { std.sys.Stdio.eprintln("hlab cd: no repo matches '${args[1]}'"); 1 },
+        .None => { std.sys.Stdio.eprintln("hlab cd: no repo matches '$query'"); 1 },
     }
 }
 
 priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
     let p = lab_core.paths()
-    let dry = args.contains("--dry-run")
+    let w = read_words(args, 1, 0, ["--dry-run"], []) catch { Failed { text, code } => return stopped_by("init", Failed { text, code }) }
+    let dry = w.has("--dry-run")
+    // What is missing or did not work: then the exit code is 1.
+    let good = true
     command_line.say("hlab init (${if dry { "dry-run" } else { "apply" }}):")
 
     for d in [p.root.clone(), p.code.clone(), p.build.clone(), p.var.clone(), p.sockets.clone(), p.bin.clone(), p.cfg.clone()] {
-        if !dry { std.sys.Fs.make_dir_all(d) catch { _ => () } }
-        command_line.say("  dir:        $d")
+        let there = std.sys.Fs.exists(d) ?? false
+        if !there && !dry { std.sys.Fs.make_dir_all(d) catch { std.sys.IoError { kind, .. } => { command_line.say("  dir:        $d: cannot be made: $kind"); good = false; continue } } }
+        command_line.say("  dir:        $d${if there { "" } else if dry { " (would be made)" } else { " (made)" }}")
     }
 
     let proc_ok = lab_services.proc_alive(p)
-    command_line.say("  hero_proc:  ${if proc_ok { "alive" } else { "stopped (start hero_proc --server)" }}")
+    command_line.say("  hero_proc:  ${if proc_ok { "alive" } else { "stopped (start it: lab proc start)" }}")
 
+    if !proc_ok { good = false }
     let sock = lab_secrets.router_sock(p)
     let router_msg = match (try lab_secrets.status(sock)) {
         .Ok(st) => "alive (${st.count} secrets, locked=${st.locked})",
-        .Err(_) => "stopped (start hero_router)",
+        .Err(lab_secrets.SecretsError { .. }) => { good = false; "stopped (start it: hlab service start hero_router)" },
     }
     command_line.say("  hero_router: $router_msg")
 
@@ -58,32 +57,29 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
         let blood_head = lab_repo.head_sha("${p.code}/blood_skills")
         let stamp = lab_skills.combine_stamp(hero_head, if blood_head.is_empty() { .None } else { .Some(blood_head) })
         match (try lab_skills.sync_to_home(roots, home, stamp, lab_skills.SyncOptions { dry_run: dry })) {
-            .Ok(rep) => command_line.say("  skills:     ${rep.total_skills} synced (${std.text.join(rep.sources, ", ")})"),
-            .Err(lab_skills.SkillsError { text }) => command_line.say("  skills:     WARN: $text"),
+            .Ok(rep) => {
+                command_line.say("  skills:     ${rep.total_skills} ${if dry { "would be synced" } else { "synced" }} (${std.text.join(rep.sources, ", ")})")
+                for n in rep.notes { command_line.say("              $n") }
+            },
+            .Err(lab_skills.SkillsError { text }) => { good = false; command_line.say("  skills:     not synced: $text") },
         }
     } else {
         command_line.say("  skills:     skipped (clone hero_skills first)")
     }
     // What is installed, and what is left of before.
-    for a in lab_build.known_blood_apps() { let _ = cleaned(p, a, dry) }
-    0
+    for a in lab_build.known_blood_apps() { if !cleaned(p, a, dry) { good = false } }
+    if good { 0 } else { 1 }
 }
 
-priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } {
-    let prog = "claude"
-    let pass: Vec<str> = []
-    for i in 1..args.len() {
-        let a = args[i]
-        if a == "--claude" { prog = "claude" }
-        else if a == "--kimi" { prog = "kimi" }
-        else if a == "--agy" { prog = "agy" }
-        else { pass.push(a.clone()) }
-    }
-    let out = std.sys.Process.run_status(std.sys.Command {
-        args: pass,
-        stdout: .Inherit,
-        stderr: .Inherit,
-        ..std.sys.command(prog)
-    }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("hlab agent: cannot launch $prog ($kind)"); return 1 } }
-    match out.status { .Code(c) => c, _ => 1 }
+/// Only the first word can name the agent. All others go to it as they are: `hlab agent --claude -p "say hi"`.
+priv fn agent_of(args: Vec<str>) -> (str, Vec<str>) {
+    let named: Vec<str> = ["--claude", "--kimi", "--agy"]
+    let has_name = args.len() > 1 && named.contains(args[1])
+    let from: u64 = if has_name { 2 } else { 1 }
+    (if has_name { args[1][2..args[1].len()].clone() } else { "claude" }, if from < args.len() { args.slice(from, args.len()) } else { [] })
+}
+
+priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let (prog, pass) = agent_of(args)
+    become(prog, pass) catch { Failed { text, code } => stopped_by("agent", Failed { text: if text.ends_with("not installed") { "$text: lab install ai" } else { text }, code }) }
 }

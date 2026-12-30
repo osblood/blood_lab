@@ -1,29 +1,44 @@
 namespace lab_services
 
-test "keeps round trip set, load, and clear in MemFs" {
+test "keeps are written as lab reads them, and come back with their notes" {
     provide { std.sys.MemFs() } {
         let path = "/home/u/hero/var/lab/keeps.toml"
         assert load_keeps(path)?.is_empty()
 
-        let list1 = set_keep(path, "hero_router", "abc123456789", "stable release")?
-        assert list1.len() == 1
-        assert list1[0].service == "hero_router"
-        assert list1[0].commit == "abc123456789"
+        let one = set_keep(path, "lhumina_code/hero_router", "0123456789abcdef0123456789abcdef01234567", "stable # release\nhere")?
+        assert one.len() == 1 && one[0].service == "hero_router" && one[0].commit == "build-0123456789ab"
+        let two = set_keep(path, "blood_foundry", "build-abcdef012345", "")?
+        assert two.len() == 2 && two[0].service == "blood_foundry"
 
-        let list2 = set_keep(path, "blood_foundry", "def987654321", "")?
-        assert list2.len() == 2
-        assert list2[0].service == "blood_foundry"
-        assert list2[1].service == "hero_router"
-
-        let reloaded = load_keeps(path)?
-        assert reloaded.len() == 2
-        assert reloaded[1].note == "stable release"
+        // One line for each, a text and no table: `lab` refuses every install when it is anything else.
+        assert std.sys.Fs.read_text(path)? == "blood_foundry = \"build-abcdef012345\"\nhero_router = \"build-0123456789ab\" # stable # release here\n"
+        assert load_keeps(path)?[1].note == "stable # release here"
+        assert kept_at(path, "hero_router")? == .Some("build-0123456789ab")
+        assert kept_at(path, "hero_db")? is .None
 
         assert clear_keep(path, "hero_router")?
         assert !(clear_keep(path, "nonexistent")?)
-        let after = load_keeps(path)?
-        assert after.len() == 1
-        assert after[0].service == "blood_foundry"
+        assert clear_keep(path, "blood_foundry")?
+        assert !(std.sys.Fs.exists(path)?)
+    }
+}
+
+test "a keep that lab would refuse is not written" {
+    provide { std.sys.MemFs() } {
+        let path = "/k/keeps.toml"
+        for bad in ["abc", "main", "0123456789AB", "build-0123456789abc", "build-", ""] { assert (try set_keep(path, "hero_db", bad, "")).is_err() }
+        for bad in ["hero_lab", "a/b/c", "", "..", "x y"] { assert (try set_keep(path, bad, "0123456789ab", "")).is_err() }
+        assert !(std.sys.Fs.exists(path)?)
+    }
+}
+
+test "the tables that hlab wrote before become lines" {
+    provide { std.sys.MemFs() } {
+        let path = "/k/keeps.toml"
+        std.sys.Fs.make_dir_all("/k")?
+        std.sys.Fs.write_atomic(path, std.bytes.of_str("# Managed by blood_lab keep\n\n[hero_db]\ncommit = \"0123456789abcdef\"\nnote = \"old\"\n"))?
+        let _ = set_keep(path, "hero_router", "abcdef012345", "")?
+        assert std.sys.Fs.read_text(path)? == "hero_db = \"build-0123456789ab\" # old\nhero_router = \"build-abcdef012345\"\n"
     }
 }
 

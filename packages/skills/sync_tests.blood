@@ -6,11 +6,65 @@ test "combine_stamp formats single and multi-repo stamps" {
     assert combine_stamp("abc123", .Some("")) == "abc123"
 }
 
-test "merge_personal_md preserves user notes below marker" {
-    let prev = "old header\n<!-- personal:begin -->\nmy custom rule\n"
-    let merged = merge_personal_md("new header", .Some(prev))
-    assert merged.starts_with("new header\n<!-- personal:begin -->\nmy custom rule")
-    assert !merged.contains("old header")
+test "what stands below the marker stays, and the marker only counts at the start of a line" {
+    let mine = "<!-- personal:begin -->\nmy custom rule\n"
+    assert merge_personal_md("new\n", .Some("old header\n$mine")) == "new\n\n$mine"
+    assert merge_personal_md("new\n", .Some(merge_personal_md("new\n", .Some(mine.clone())))) == "new\n\n$mine"
+    assert merge_personal_md("new\n", .Some("say <!-- personal:begin --> here\n")) == "new\n"
+    assert merge_personal_md("new\n", .None) == "new\n"
+}
+
+/// hero_skills with one skill of its own and `mother`.
+priv fn small_skills(system_md: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let meta = "description = \"D\"\ntags = [\"core\"]\ntechnology = [\"rust\"]\npurposes = [\"p\"]\n"
+    for name in ["mother", "tool"] {
+        std.sys.Fs.make_dir_all("/code/hero_skills/skills/$name/scripts")?
+        std.sys.Fs.write_atomic("/code/hero_skills/skills/$name/$name.md", std.bytes.of_str("# The $name\n"))?
+        std.sys.Fs.write_atomic("/code/hero_skills/skills/$name/$name.toml", std.bytes.of_str(meta))?
+    }
+    std.sys.Fs.write_atomic("/code/hero_skills/skills/tool/scripts/new.sh", std.bytes.of_str("echo"))?
+    std.sys.Fs.make_dir_all("/code/hero_skills/agents/default")?
+    std.sys.Fs.write_atomic("/code/hero_skills/agents/default/system.md", std.bytes.of_str(system_md))?
+}
+
+test "CLAUDE.md comes from the default prompt, and one that was written by hand is never lost" {
+    provide { std.sys.MemFs() } {
+        small_skills("Now: $${KIMI_NOW}.\n")?
+        std.sys.Fs.make_dir_all("/h/.claude")?
+        std.sys.Fs.write_atomic("/h/.claude/CLAUDE.md", std.bytes.of_str("my own rules\n"))?
+        let rep = sync_to_home(active_roots("/code")?, "/h", "s", SyncOptions {})?
+        assert std.sys.Fs.read_text("/h/.claude/CLAUDE.md")? == "Now: <current_time>.\n"
+        assert std.sys.Fs.read_text("/h/.claude/CLAUDE.md.superseded")? == "my own rules\n"
+        assert rep.notes.len() == 1
+        assert std.sys.Fs.read_text("/h/.kimi-code/agents/default/system.md")? == "Now: $${KIMI_NOW}.\n"
+        assert std.sys.Fs.read_link("/h/.agents/AGENTS.md")? == "/h/.claude/CLAUDE.md"
+        assert std.sys.Fs.read_link("/h/.agents/skills")? == "/h/.claude/skills"
+
+        // Again: nothing to say, and with a marker the part of the owner stays.
+        assert sync_to_home(active_roots("/code")?, "/h", "s", SyncOptions {})?.notes.is_empty()
+        std.sys.Fs.write_atomic("/h/.claude/CLAUDE.md", std.bytes.of_str("x\n<!-- personal:begin -->\nmine\n"))?
+        let _ = sync_to_home(active_roots("/code")?, "/h", "s", SyncOptions {})?
+        assert std.sys.Fs.read_text("/h/.claude/CLAUDE.md")? == "Now: <current_time>.\n\n<!-- personal:begin -->\nmine\n"
+    }
+}
+
+test "the sync makes hero_mother, and only takes away what a sync wrote" {
+    provide { std.sys.MemFs() } {
+        small_skills("prompt\n")?
+        for d in ["old_one", "by_hand"] { std.sys.Fs.make_dir_all("/h/.claude/skills/$d")? }
+        std.sys.Fs.write_atomic("/h/.claude/skills/old_one/SKILL.md", std.bytes.of_str("x"))?
+        std.sys.Fs.write_atomic("/h/.claude/skills/by_hand/notes.txt", std.bytes.of_str("x"))?
+        std.sys.Fs.make_dir_all("/h/.claude/skills/tool/scripts")?
+        std.sys.Fs.write_atomic("/h/.claude/skills/tool/scripts/gone.sh", std.bytes.of_str("x"))?
+        let rep = sync_to_home(active_roots("/code")?, "/h", "s", SyncOptions {})?
+        assert rep.removed_stale == 1
+        assert !(std.sys.Fs.exists("/h/.claude/skills/old_one")?)
+        assert std.sys.Fs.exists("/h/.claude/skills/by_hand/notes.txt")?
+        assert !(std.sys.Fs.exists("/h/.claude/skills/tool/scripts/gone.sh")?)
+        assert std.sys.Fs.exists("/h/.claude/skills/tool/scripts/new.sh")?
+        assert std.sys.Fs.read_text("/h/.claude/skills/hero_mother/SKILL.md")?.ends_with("# Hero Mother\n\n## Included Mother Skills\n\n- [mother](/skill:mother)\n\n---\n\n## mother\n\n# The mother")
+        assert std.sys.Fs.read_text("/h/.gemini/config/skills/hero-mother/SKILL.md")?.contains("name: hero-mother")
+    }
 }
 
 test "sync_to_home writes Claude and AGY skills, assets, stamp, and removes stale dirs" {

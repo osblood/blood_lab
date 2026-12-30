@@ -1,0 +1,92 @@
+/// What stands behind a command: words, and options that the command knows. One that it does not know is refused:
+/// a forgotten or misspelled option must never do something else than was meant.
+namespace lab
+
+/// Why a command stops, and its exit code: 1 it did not work, 2 it was asked wrongly.
+pub struct Failed { pub text: str, pub code: u8 = 1 }
+
+pub struct Words {
+    pub words: Vec<str> = [],
+    /// Under the first name of the option, as in `known`.
+    pub on: Vec<str> = [],
+    pub values: Vec<(str, str)> = [],
+}
+
+/// Reads `args` from number `from`. An option is written with all its names: `"--message -m"`.
+/// After `--` all are words, and `-` alone is a word.
+priv fn read_words(args: Vec<str>, from: u64, most: u64, switches: Vec<str>, valued: Vec<str>) -> Words fails { Failed } {
+    let w = Words {}
+    let i = from
+    let plain = false
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if plain || a == "-" || !a.starts_with("-") { w.words.push(a); continue }
+        if a == "--" { plain = true; continue }
+        let given: Option<str> = .None
+        if a.starts_with("--") && (try a.find("=")) is .Ok(at) {
+            given = .Some(a[at + 1..a.len()].clone())
+            a = a[0..at].clone()
+        }
+        if name_in(switches, a) is .Some(name) {
+            if given is .Some(_) { fail Failed { text: "$a takes no value", code: 2 } }
+            w.on.push(name)
+        } else if name_in(valued, a) is .Some(name) {
+            if given is .None {
+                if i >= args.len() { fail Failed { text: "$a needs a value", code: 2 } }
+                given = .Some(args[i].clone())
+                i += 1
+            }
+            w.values.push((name, given ?? ""))
+        } else { fail Failed { text: "it does not know the option $a", code: 2 } }
+    }
+    if w.words.len() > most { fail Failed { text: "it does not know what to do with '${w.words[most]}'", code: 2 } }
+    w
+}
+
+priv fn name_in(known: Vec<str>, name: str) -> Option<str> {
+    for k in known {
+        let names = std.text.split_whitespace(k)
+        if names.contains(name) { return .Some(names[0].clone()) }
+    }
+    .None
+}
+
+pub fn Words.has(w: Words, name: str) -> bool { w.on.contains(name) }
+
+/// The last one given.
+pub fn Words.value(w: Words, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for (k, v) in w.values { if k == name { found = .Some(v.clone()) } }
+    found
+}
+
+pub fn Words.number(w: Words, name: str, usual: u64) -> u64 fails { Failed } {
+    let .Some(text) = w.value(name) else { return usual }
+    std.num.parse_u64(text) catch { _ => fail Failed { text: "$name needs a number, not '$text'", code: 2 } }
+}
+
+/// Word number `i`, or what is missing.
+pub fn Words.need(w: Words, i: u64, what: str) -> str fails { Failed } {
+    if i < w.words.len() { return w.words[i].clone() }
+    fail Failed { text: "$what is missing", code: 2 }
+}
+
+pub fn Words.word_or(w: Words, i: u64, usual: str) -> str { if i < w.words.len() { w.words[i].clone() } else { usual.clone() } }
+
+/// Says why a command stopped. When it was asked wrongly, also where the help is.
+priv fn stopped_by(cmd: str, f: Failed) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hlab $cmd: ${f.text}")
+    if f.code == 2 { std.sys.Stdio.eprintln("see: hlab ${cmd.split(" ")[0]} --help") }
+    f.code
+}
+
+/// Runs a program in place of this one: it gets the terminal, the keyboard and Ctrl-C. Only returns when that fails.
+priv fn become(prog: str, args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.ProcSys } fails { Failed } {
+    let .Some(path) = std.sys.which(prog, .AllowScripts) else { fail Failed { text: "$prog is not installed", code: 1 } }
+    let argv: Vec<str> = [path.clone()]
+    for a in args { argv.push(a.clone()) }
+    let env = std.sys.Env.snapshot()
+    std.sys.exec_replace(path, argv, env) catch { std.os.Errno { code } => fail Failed { text: "cannot run $path: error $code" } }
+    1
+}
