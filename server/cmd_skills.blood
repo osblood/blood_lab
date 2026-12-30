@@ -40,6 +40,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         command_line.say("${prefix}synced ${rep.total_skills} skill(s) (${std.text.join(rep.sources, ", ")})")
         command_line.say("  claude:  ${rep.claude_dir} (${rep.written_claude} written)")
         command_line.say("  agy:     ${rep.agy_dir} (${rep.written_agy} written)")
+        for n in rep.notes { command_line.say("  note:    $n") }
         if rep.removed_stale > 0 { command_line.say("  pruned:  ${rep.removed_stale} stale dir(s)") }
         if !rep.stamp.is_empty() { command_line.say("  stamp:   ${rep.stamp}") }
         return 0

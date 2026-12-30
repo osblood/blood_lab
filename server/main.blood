@@ -71,7 +71,7 @@ priv fn serve(about: command_line.About) -> u8
 }
 
 /// The program's work with its arguments. `bin/` is the root: it grants the machine and the layers.
-pub fn run(given: Vec<str>) -> u8 needs { lab.Inside, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
+pub fn run(given: Vec<str>) -> u8 needs { lab.Inside, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
 
         let about = about(carried())
         let args = given.clone()
@@ -83,7 +83,6 @@ pub fn run(given: Vec<str>) -> u8 needs { lab.Inside, std.sys.Stdio, std.sys.Clo
         if command_line.standard(about, args) is .Some(code) { return code }
         if args == ["--server"] { return provide { std.sys.Signals.Live } { serve(about) } }
         let cmd = args[0]
-        // Git asks this for the Forge login: it is no command for people, so no help and no usage come first.
         if cmd == "git-credential" { return cmd_git_credential(args) }
         if cmd == "help" { return show_help(args[1]) }
         if help_of(cmd) is .None { return no_command(cmd) }

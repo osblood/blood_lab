@@ -37,12 +37,12 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     }
 
     let proc_ok = lab_services.proc_alive(p)
-    command_line.say("  hero_proc:  ${if proc_ok { "alive" } else { "stopped (start hero_proc --server)" }}")
+    command_line.say("  hero_proc:  ${if proc_ok { "alive" } else { "stopped (start lab proc start)" }}")
 
     let sock = lab_secrets.router_sock(p)
     let router_msg = match (try lab_secrets.status(sock)) {
         .Ok(st) => "alive (${st.count} secrets, locked=${st.locked})",
-        .Err(_) => "stopped (start hero_router)",
+        .Err(_) => "stopped (hlab service hero_router start)",
     }
     command_line.say("  hero_router: $router_msg")
 
@@ -52,7 +52,10 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
         let blood_head = lab_repo.head_sha("${p.code}/blood_skills")
         let stamp = lab_skills.combine_stamp(hero_head, if blood_head.is_empty() { .None } else { .Some(blood_head) })
         match (try lab_skills.sync_to_home(roots, home, stamp, lab_skills.SyncOptions { dry_run: dry })) {
-            .Ok(rep) => command_line.say("  skills:     ${rep.total_skills} synced (${std.text.join(rep.sources, ", ")})"),
+            .Ok(rep) => {
+                command_line.say("  skills:     ${rep.total_skills} ${if dry { "would be synced" } else { "synced" }} (${std.text.join(rep.sources, ", ")})")
+                for n in rep.notes { command_line.say("              $n") }
+            },
             .Err(lab_skills.SkillsError { text }) => command_line.say("  skills:     WARN: $text"),
         }
     } else {
@@ -63,7 +66,22 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     0
 }
 
-priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+/// Runs a program in place of this one, so that it has the terminal, the keyboard and Ctrl-C. Only returns when
+/// that fails.
+priv fn become(prog: str, args: Vec<str>, dir: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.ProcSys } {
+    let .Some(path) = std.sys.which(prog, .AllowScripts) else { return "$prog is not installed: lab install ai" }
+    let argv: Vec<str> = [path.clone()]
+    if dir != "" {
+        // An exec cannot change the folder; the shell can, and then becomes the program too.
+        argv = ["/bin/sh", "-c", "cd -- \"$$1\" && shift && exec \"$$@\"", "sh", dir.clone(), path.clone()]
+        path = "/bin/sh"
+    }
+    for a in args { argv.push(a.clone()) }
+    std.sys.exec_replace(path, argv, std.sys.Env.snapshot()) catch { std.os.Errno { code } => return "cannot run $prog: error $code" }
+    ""
+}
+
+priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let prog = "claude"
     let dir = ""
     let pass: Vec<str> = []
@@ -86,12 +104,5 @@ priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         else { pass.push(a) }
     }
     if dir != "" && !(std.sys.Fs.exists(dir) ?? false) { return failed("agent", "there is no folder $dir") }
-    let out = std.sys.Process.run_status(std.sys.Command {
-        args: pass,
-        cwd: dir,
-        stdout: .Inherit,
-        stderr: .Inherit,
-        ..std.sys.command(prog)
-    }) catch { std.sys.IoError { kind, .. } => return failed("agent", "cannot launch $prog ($kind)") }
-    match out.status { .Code(c) => c, _ => 1 }
+    failed("agent", become(prog, pass, dir))
 }

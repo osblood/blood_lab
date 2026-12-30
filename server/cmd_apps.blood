@@ -74,10 +74,9 @@ priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask:
     let kills = ask.fast && opts.restart && !opts.check_only
     if kills { opts.restart = false; opts.install = true }
     try {
-        // A kept repo is not installed: its pin stays until it is cleared.
-        if app is .Some(a) && target == "install" {
+        if app is .Some(a) && lab_build.make_target(opts) == "install" {
             let kept = lab_services.kept_at(lab_services.keeps_file(p), a.repo) catch { lab_services.ServicesError { text } => fail lab_build.BuildError { text } }
-            if kept is .Some(tag) { fail lab_build.BuildError { text: "${a.repo} is kept at $tag, so it is not installed. To let it go: hlab keep clear ${a.repo}. To build only: leave out --install, --start and --restart" } }
+            if kept is .Some(tag) { fail lab_build.BuildError { text: "${a.repo} is kept at $tag, so it is not installed. To let it go: hlab keep clear ${a.repo}" } }
         }
         if app is .Some(a) && dir == "" {
             let (_, prep) = lab_build.ensure_blood_app_repo(p.code, a, opts.pull)?
@@ -132,7 +131,8 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
         if targets.is_empty() { targets.push(".") }
         for t in targets {
             let good = if t == "." || t.starts_with("/") {
-                let dir = std.sys.Fs.resolve(t) ?? t.clone()
+                // Also from a folder inside the checkout.
+                let dir = lab_repo.repo_root(t) ?? (std.sys.Fs.resolve(t) ?? t.clone())
                 let parts = dir.split("/")
                 // Only the checkout itself is the app: a folder of the same name elsewhere is not.
                 let app = lab_build.resolve_blood_app(parts[parts.len() - 1])

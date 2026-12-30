@@ -22,7 +22,7 @@ pub fn keep_tag(commit: str) -> str fails { ServicesError } {
     let c = commit.trim()
     let hex = if c.starts_with("build-") { c[6..c.len()].clone() } else { c.clone() }
     let good = if c.starts_with("build-") { hex.len() == 12 } else { hex.len() >= 12 && hex.len() <= 40 }
-    for b in std.bytes.of_str(hex) { if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) { good = false } }
+    for b in std.bytes.of_str(hex) { if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { good = false } }
     if !good { fail ServicesError { text: "'$c' is no build: give build-<12 hex>, or a commit of 12 hex digits or more" } }
     "build-${hex[0..12]}"
 }
@@ -33,7 +33,7 @@ pub fn keep_repo(repo: str) -> str fails { ServicesError } {
     let name = parts[parts.len() - 1].clone()
     let good = name != "" && name != "." && name != ".." && parts.len() <= 2
     for b in std.bytes.of_str(name) {
-        if !((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45 || b == 46) { good = false }
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.') { good = false }
     }
     if !good { fail ServicesError { text: "'$repo' is no name of a repo" } }
     if name == "hero_lab" { fail ServicesError { text: "hero_lab cannot be kept: lab updates itself" } }
@@ -88,6 +88,12 @@ pub fn load_keeps(path: str) -> Vec<KeepEntry> needs { std.sys.Fs } fails { Serv
     out
 }
 
+/// The build at which `repo` is kept, or nothing.
+pub fn kept_at(path: str, repo: str) -> Option<str> needs { std.sys.Fs } fails { ServicesError } {
+    for k in load_keeps(path)? { if k.service == repo { return .Some(k.commit.clone()) } }
+    .None
+}
+
 /// The file, as lab reads it.
 pub fn render_keeps(entries: [KeepEntry]) -> str {
     let text = ""
@@ -102,8 +108,7 @@ pub fn render_keeps(entries: [KeepEntry]) -> str {
 /// Persist keeps atomically to `path`. Without any the file goes, as lab does.
 pub fn save_keeps(path: str, entries: [KeepEntry]) needs { std.sys.Fs } fails { ServicesError } {
     if entries.is_empty() {
-        let present = std.sys.Fs.exists(path) catch { _ => false }
-        if present {
+        if std.sys.Fs.exists(path) catch { std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot read $path: $kind" } } {
             std.sys.Fs.remove(path) catch { std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot remove $path: $kind" } }
         }
         return ()
@@ -134,13 +139,6 @@ pub fn set_keep(path: str, service: str, commit: str, note: str) -> Vec<KeepEntr
     let all = sorted(next)
     save_keeps(path, all)?
     all
-}
-
-/// The tag a repo is kept at, if it is.
-pub fn kept_at(path: str, repo: str) -> Option<str> needs { std.sys.Fs } fails { ServicesError } {
-    let name = keep_repo(repo)?
-    for k in load_keeps(path)? { if k.service == name { return .Some(k.commit.clone()) } }
-    .None
 }
 
 /// Keeps these and no others, as `lab keep set --repo R --tag T` does.

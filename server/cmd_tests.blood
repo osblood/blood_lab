@@ -1,0 +1,21 @@
+namespace lab
+
+test "the token of the Forge goes to the Forge only, and only over https" {
+    let forge = "https://forge.ourworld.tf"
+    assert is_for_forge("protocol=https\nhost=forge.ourworld.tf\n", forge)
+    assert !is_for_forge("protocol=http\nhost=forge.ourworld.tf\n", forge)
+    assert !is_for_forge("protocol=https\nhost=forge.ourworld.tf.evil.com\n", forge)
+    assert !is_for_forge("protocol=https\nhost=github.com\n", forge)
+    assert !is_for_forge("protocol=https\nhost=forge.ourworld.tf\n", "http://forge.ourworld.tf")
+}
+
+test "of a piped value only the end of the line goes" {
+    assert without_line_end("a b \r\n") == "a b "
+    assert without_line_end("a\n\n") == "a\n"
+    assert without_line_end("") == ""
+}
+
+test "each command has help" {
+    for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "service", "services", "proc", "keep", "tools", "agent"] { assert help_of(c) is .Some(_) }
+    assert help_of("bogus") is .None
+}

@@ -55,6 +55,8 @@ priv fn cmd_service(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     if verb == "logs" {
         if names.len() > 1 { return usage("service", "logs of one service at a time") }
         let .Some(n) = number_of(a, "--lines", 200) else { return usage("service", "--lines needs a number") }
+        // hero_proc says of a name it never saw that it has no logs: this says that the name is wrong.
+        let _ = lab_services.service_status(p, lab_build.proc_name(names[0])) catch { lab_services.ServicesError { text } => return failed("service logs", text) }
         return lab_services.show_logs(p, lab_build.proc_name(names[0]), n, a.has("--follow")) catch { lab_services.ServicesError { text } => return failed("service logs", text) }
     }
     let code: u8 = 0
@@ -135,19 +137,19 @@ priv fn cmd_keep(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
                 if named && (!a.words.is_empty() || a.has("--note")) { return usage("keep set", "REPO TAG, or --repo and --tag") }
                 if !named && a.words.len() != 2 { return usage("keep set", "needs REPO and TAG") }
                 let ks = if named { lab_services.replace_keeps(kf, a.all("--repo"), a.all("--tag"))? }
-                    else { lab_services.set_keep(kf, a.word(0), a.word(1), a.value("--note") ?? "")? }
+                    else { lab_services.set_keep(kf, lab_build.repo_name(a.word(0)), a.word(1), a.value("--note") ?? "")? }
                 for k in ks { command_line.say("✓ kept: ${k.service} at ${k.commit}") }
             },
             _ => {
                 if a.words.len() != 1 { return usage("keep clear", "needs one REPO") }
-                command_line.say(if lab_services.clear_keep(kf, a.word(0))? { "✓ ${a.word(0)} is not kept any more" } else { "${a.word(0)} was not kept" })
+                command_line.say(if lab_services.clear_keep(kf, lab_build.repo_name(a.word(0)))? { "✓ ${a.word(0)} is not kept any more" } else { "${a.word(0)} was not kept" })
             },
         }
         0
     } catch { lab_services.ServicesError { text } => failed("keep $sub", text) }
 }
 
-priv fn cmd_tools(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+priv fn cmd_tools(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     if args.len() < 2 || args[1] != "infocheck" { return usage("tools", "has one command here: infocheck") }
     let .Some(a) = read_args("tools infocheck", args, 2, ["--json"], []) else { return 2 }
     if too_many("tools infocheck", a, 1) { return 2 }

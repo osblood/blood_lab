@@ -21,7 +21,8 @@ priv fn help_of(cmd: str) -> Option<str> {
   get KEY                             the value and nothing else
   show KEY [--json]                   all but the value
   set KEY [VALUE | -] [--description TEXT]
-                                      without VALUE, or with -, it is read from stdin
+                                      without VALUE, or with -, it is read from stdin.
+                                      The description stays when none is given
   delete KEY
   exists KEY                          true or false, and exit code 0 or 1
   unlock                              a one-time code for the browser
@@ -38,8 +39,8 @@ priv fn help_of(cmd: str) -> Option<str> {
   list [TEXT | --filter TEXT] [--json]   checkouts here (on the Forge: find)
   status [NAME] [--json]              branch, and * when something is not committed
   path NAME | coderoot
-  pull [NAME | --all]                 fast-forward only: local work is never committed or lost. ORG/NAME that is
-                                      not here is cloned
+  pull [NAME | --all]                 fast-forward only: local work is never committed or lost. One that is not
+                                      here is cloned
   commit [NAME] [MESSAGE] [-m MESSAGE]
   push [NAME | --all] [-m MESSAGE] [--dry-run] [--hotfix] [--force] [--branch NAME] [--json]
                                       commit all and push. --all: every Blood repo, blood_lib first
@@ -47,7 +48,7 @@ priv fn help_of(cmd: str) -> Option<str> {
   branch | branches [NAME] [--json]   which there are
   clone ORG/NAME | URL
   find [TEXT] [--search TEXT] [--org ORG] [--limit N] [--json]   on the Forge
-  info ORG/NAME [--json] | user [--json]
+  info [ORG/]NAME [--json] | user [--json]
   new ORG/NAME [--public | -p] [-d TEXT] [--branch NAME] [--json]
                                       private, unless --public (lab: the other way round)
   delete ORG/NAME --remote --yes      on the Forge; it cannot be undone
@@ -87,7 +88,8 @@ hlab services [list] [--running | --failed] [--json]        all of them
   list [--json]
   set REPO TAG [--note TEXT]          add one. TAG: build-<12 hex>, or a commit
   set --repo REPO --tag TAG ...       these and no others, as lab does
-  clear REPO"),
+  clear REPO                          a Blood app also by the name of its program
+  hlab build does not install a repo that is kept."),
         "tools" => .Some("hlab tools infocheck [NAME | PATH | .] [--json]
   Is the repo declared as it should be? Also in lab: deploycheck, identity, schemadoc, intent."),
         "agent" => .Some("hlab agent [--claude | --kimi | --agy] [--repo NAME | --dir DIR] [ARGS...]
