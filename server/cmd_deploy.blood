@@ -100,20 +100,20 @@ priv fn cmd_install(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     if !how.dry {
         for d in [p.code.clone(), p.bin.clone(), p.var.clone()] { std.sys.Fs.make_dir_all(d) catch { std.sys.IoError { kind, .. } => return failed("install", "cannot make $d: $kind") } }
     }
-    if how.start && !lab_services.proc_alive(p) { std.sys.Stdio.eprintln("note: hero_proc does not answer, so services start in screen. To get it: lab init") }
+    if how.start && !how.dry && !lab_services.proc_alive(p) {
+        match (try lab_build.bring_proc(p)) {
+            .Ok(l) => command_line.say(l),
+            .Err(lab_build.BuildError { text, .. }) => std.sys.Stdio.eprintln("note: without hero_proc services start in screen: $text"),
+        }
+    }
     let bad: Vec<str> = []
     for n in names {
         let good = match lab_build.member(n) {
             .Some(.App { app }) => brought(p, app, how),
             .Some(.Rust { service }) => {
-                if lab_build.is_program("${p.bin}/${service.name}") { command_line.say("✓ $n is here (from Rust; lab updates it)"); true }
-                else if how.dry { command_line.say("$n: would have lab install and start it"); true }
-                else {
-                    match (try lab_build.bring_rust(p, service)) {
-                        .Ok(l) => { command_line.say(l); true },
-                        .Err(lab_build.BuildError { text, .. }) => { std.sys.Stdio.eprintln("✗ $n: $text"); false },
-                    }
-                }
+                if lab_build.is_program("${p.bin}/${service.name}") { command_line.say("✓ $n is here"); true }
+                else if how.dry { command_line.say("$n: would download ${service.program} of ${service.repo}, and start it"); true }
+                else { downloaded(p, [n.clone()], how.start, false) }
             },
             .Some(.Extra { part }) => part_brought(p, part, how),
             .None => false,
@@ -176,7 +176,7 @@ priv fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, s
                 if !here { command_line.say("  $n is not installed: hlab install $n") }
                 !here || brought(p, app, how)
             },
-            .Some(.Rust { service }) => { command_line.say("  $n is from Rust: lab service ${service.repo} update"); true },
+            .Some(.Rust { service }) => { command_line.say("  $n: ${if service.blood { "hlab service $n --download" } else { "lab service ${service.repo} update" }}"); true },
             .Some(.Extra { part }) => part_brought(p, part, how),
             .None => false,
         }
@@ -213,4 +213,132 @@ priv fn cmd_reset(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     command_line.say("Stays: hlab, all data in ${p.var}, the checkouts in ${p.code}, skills, and what is from Rust.")
     if dry && !o.has("--dry-run") { std.sys.Stdio.eprintln("Nothing is done yet. To do it: hlab reset ${std.text.join(o.words, " ")}${if o.words.is_empty() { "" } else { " " }}--yes"); return 2 }
     if good { 0 } else { 1 }
+}
+
+/// `hlab service NAMES --download`: the programs come from the build master, nothing is built here. `newest`: those of
+/// the last commit, and it waits until they are built.
+priv fn cmd_download(p: lab_core.Paths, words: Vec<str>, start: bool, newest: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let .Some(names) = members_or_say("service", words) else { return 2 }
+    for d in [p.bin.clone(), p.var.clone()] { std.sys.Fs.make_dir_all(d) catch { std.sys.IoError { kind, .. } => return failed("service", "cannot make $d: $kind") } }
+    if start && !lab_services.proc_alive(p) {
+        match (try lab_build.bring_proc(p)) {
+            .Ok(l) => command_line.say(l),
+            .Err(lab_build.BuildError { text, .. }) => return failed("service", text),
+        }
+    }
+    let good = downloaded(p, names, start, newest)
+    command_line.say("")
+    let well = !start || all_well(p, [n.clone() for n in names if !(lab_build.member(n) is .Some(.Extra { .. }))])
+    if good && well { 0 } else { 1 }
+}
+
+/// One member, and what of it is still to come.
+priv struct Coming { pub name: str, pub from: lab_build.Wanted, pub left: Vec<str>, pub fresh: Vec<str> = [], pub platform: str, pub commit: str = "", pub mixed: bool = false }
+
+/// Half an hour: a program that was never built is built for the first one who asks.
+priv const PATIENCE: u64 = 180
+
+/// Gets the programs of these members. Each is put in its place when all its programs are there, and started, or
+/// restarted when it runs. True: all are here.
+priv fn downloaded(p: lab_core.Paths, names: Vec<str>, start: bool, newest: bool) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let bad: Vec<str> = []
+    let coming: Vec<Coming> = []
+    let on = lab_build.machine() catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ $text"); return false } }
+    for n in names {
+        let (from, blood): (lab_build.Wanted, bool) = match lab_build.member(n) {
+            .Some(.App { app }) => {
+                if kept_tag(p, app) is .Some(tag) { command_line.say("  $n is kept at $tag: left as it is (hlab keep clear ${app.repo})"); continue }
+                if lab_build.is_from_rust(p, app.server) { command_line.say("  ${app.server} here is still the program of the Rust service: left as it is"); continue }
+                (lab_build.Wanted { repo: "${app.org}/${app.repo}", binaries: app.binaries.clone(), branch: app.branch.clone(), head: newest }, true)
+            },
+            .Some(.Rust { service }) => {
+                let here = lab_build.is_program("${p.bin}/${service.name}")
+                if here && (!service.blood || lab_build.is_from_rust(p, service.name)) { command_line.say("✓ $n is here, from Rust: lab updates it"); continue }
+                (lab_build.Wanted { repo: service.repo.clone(), binaries: [service.program.clone()], head: newest }, service.blood)
+            },
+            _ => { command_line.say("  $n is not a program that is downloaded: hlab install $n"); continue },
+        }
+        let platform = lab_build.platform_word(on, blood) catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ $n: $text"); bad.push(n.clone()); continue } }
+        let left = from.binaries.clone()
+        coming.push(Coming { name: n.clone(), from, left, platform })
+    }
+    let told: Vec<str> = []
+    for round in 0..PATIENCE {
+        let still: Vec<Coming> = []
+        for c in coming {
+            let now = c.clone()
+            now.left = []
+            let why = ""
+            for b in c.left {
+                match (try lab_build.fetch(p, c.from, b, c.platform)) {
+                    .Ok(.Current) => (),
+                    .Ok(.Ready { commit, bytes }) => { now.fresh.push(b.clone()); if now.commit != "" && now.commit != commit { now.mixed = true }; now.commit = commit; command_line.say("  $b: ${bytes / 1_000_000} MB, of commit ${short(now.commit)}") },
+                    .Ok(.Later { text }) => { now.left.push(b.clone()); if !told.contains(c.name) { told.push(c.name.clone()); command_line.say("  ${c.name} is being built: $text") } },
+                    .Err(lab_build.BuildError { text, .. }) => why = text,
+                }
+            }
+            if why != "" {
+                for b in now.fresh { lab_build.forget(p, b) }
+                std.sys.Stdio.eprintln("✗ ${c.name}: $why")
+                bad.push(c.name.clone())
+            } else if !now.left.is_empty() { still.push(now) }
+            else if now.mixed {
+                // A new build was ready halfway: the programs of one app are of one commit, so all again.
+                for b in now.fresh { lab_build.forget(p, b) }
+                still.push(Coming { left: c.from.binaries.clone(), fresh: [], commit: "", mixed: false, ..now })
+            }
+            else if !settled(p, now, start) { bad.push(c.name.clone()) }
+        }
+        coming = still
+        if coming.is_empty() { break }
+        if round + 1 < PATIENCE { let _ = std.sys.Process.run_status(std.sys.Command { args: ["10"], ..std.sys.command("sleep") }) catch { std.sys.IoError { .. } => break } }
+    }
+    for c in coming {
+        for b in c.fresh { lab_build.forget(p, b) }
+        std.sys.Stdio.eprintln("✗ ${c.name}: still being built; ask again later")
+        bad.push(c.name.clone())
+    }
+    bad.is_empty()
+}
+
+priv fn short(commit: str) -> str { if commit.len() > 12 { commit[0..12].clone() } else { commit.clone() } }
+
+/// All programs of one member are there: in their place with them, and its service uses them.
+priv fn settled(p: lab_core.Paths, c: Coming, start: bool) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let fresh = !c.fresh.is_empty()
+    try {
+        match lab_build.member(c.name) {
+            .Some(.Rust { service }) => {
+                let runs = (lab_services.service_status(p, service.name) ?? lab_services.ServiceStatus {}).state == "running"
+                if fresh { lab_build.place_as(p, service.program, service.name)? }
+                if runs && fresh { lab_build.start_platform(p, service, true)? } else if !runs && start { lab_build.start_platform(p, service, false)? }
+            },
+            .Some(.App { app }) => {
+                let runs = is_running(p, app)
+                for b in c.fresh { lab_build.place(p, b)? }
+                // Before it is started: without them it ends at once, and says only the first.
+                for b in app.binaries {
+                    let miss = lab_build.missing_libraries(p, b)
+                    if miss.is_empty() { continue }
+                    let what = "$b cannot run here without ${std.text.join(miss, ", ")}"
+                    // No system has this one: programs have it in themselves since 30 December 2026.
+                    let old = miss.contains("libwgpu_native.so")
+                    let todo = if old { "It is an old build. For a new one: hlab service ${c.name} --update" } else { "Do this, and ask again:\n    ${lab_build.WINDOW_LIBRARIES}" }
+                    if b == app.server || app.server == "" {
+                        std.sys.Stdio.eprintln("✗ ${c.name}: $what. $todo")
+                        return false
+                    }
+                    // The service does its work without its window.
+                    command_line.say("  the window $what. $todo")
+                }
+                if app.server != "" && (runs && fresh || !runs && start && !app.standby) {
+                    if one_service(p, if runs { "restart" } else { "start" }, app.server, false) != 0 { return false }
+                }
+                if !cleaned(p, app, false) { return false }
+            },
+            _ => (),
+        }
+    } catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ ${c.name}: $text"); return false } }
+    command_line.say(if fresh { "✓ ${c.name} is downloaded" } else { "✓ ${c.name} is the newest" })
+    true
 }

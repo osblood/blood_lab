@@ -43,7 +43,8 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 | `hlab install [NAME...] [--pull] [--no-start] [--dry-run]` | Get, build, install and start a deployment or apps: only what is missing or old |
 | `hlab update [NAME...] [--dry-run]` | Bring what is installed up to date, `hlab` first. Starts nothing that does not run |
 | `hlab reset [NAME...] [--yes] [--dry-run]` | Take all apps away but `hlab`. Data, checkouts and Rust services stay. Without `--yes` it only shows |
-| `hlab service NAME[,NAME] <status\|start\|stop\|restart\|kill\|logs>` | One service of `hero_proc`; also `--VERB` and `VERB NAME`. `logs` takes `--lines N` and `--follow` |
+| `hlab service NAME[,NAME] <--download\|--update> [--no-start]` | Get the built programs of a deployment or an app from the build master, and start them. Nothing is built here. `--update` waits for the build of the last commit |
+| `hlab service NAME[,NAME] <status\|start\|stop\|restart\|kill\|logs>` | One service of `hero_proc`, or all of a deployment; also `--VERB` and `VERB NAME`. `logs` takes `--lines N` and `--follow` |
 | `hlab services [--running\|--failed] [--json]` | All services |
 | `hlab repo <list\|status\|path\|coderoot\|pull\|commit\|push\|branch\|branches\|clone\|find\|info\|user\|new\|delete>` | Checkouts and the Forge. `branch BRANCH [NAME]` goes to a branch, `push --all` pushes every Blood repo, `blood_lib` first |
 | `hlab secrets <status\|list\|get\|show\|set\|delete\|exists\|unlock>` | The encrypted secrets of `hero_router` |

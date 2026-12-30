@@ -98,13 +98,16 @@ priv fn help_of(cmd: str) -> Option<str> {
   Stops the Blood apps, takes them out of hero_proc and removes their programs. Without --yes it only shows what
   would go. Stays: hlab, all data, the checkouts, and what is from Rust. Back again: hlab install"),
         "service" | "services" => .Some("hlab service NAME[,NAME...] VERB        also --VERB, and VERB NAME
-  Any service of hero_proc, and the Blood apps by any of their names.
+  Any service of hero_proc, the Blood apps by any of their names, and deployments: hlab service core status
+  download [--no-start]  get the built programs from the build master, put them in place, and start or restart them.
+                       Nothing is built here, and one that is here already is not sent again
+  update [--no-start]  the same with the last commit of each: it waits until the build master has built it
   status [--json]      the usual one: 0 it runs, 3 it does not (lab without a verb starts it)
   start | stop | restart | kill
   logs [-n|--lines N] [-f|--follow]   the last 200 lines
 
 hlab services [list] [--running | --failed] [--json]        all of them
-  Also in lab: install, update, core and other groups, services stop, clean and reset."),
+  Also in lab: services stop, clean and reset."),
         "proc" => .Some("hlab proc COMMAND
   alive                does hero_proc answer? 0 yes, 3 no
   status [--json]      the same, and how many services run

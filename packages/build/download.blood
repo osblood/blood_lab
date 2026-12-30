@@ -1,0 +1,139 @@
+/// Programs that are built already, from the build master over HTTPS: `hlab service NAME --download`. No checkout, no
+/// compiler and no login are needed. The address is that of its door in hero_proxy.
+///
+/// A program comes packed (zstd) with its version, the hash of that packed file. We remember it, so that one that is
+/// here already is not sent again.
+namespace lab_build
+
+pub const BUILDS: str = "https://herobuilds.gent02.grid.tf"
+
+pub fn builds_url() -> str needs { std.sys.Env } {
+    let said = (std.sys.Env.var("HERO_BUILD_FARM_URL") ?? "").trim().clone()
+    if said == "" { BUILDS.clone() } else { lab_core.trim_end_matches(said, "/") }
+}
+
+/// What a repo gives, by the name of its programs.
+pub struct Wanted {
+    pub repo: str,
+    pub binaries: Vec<str>,
+    pub branch: str = "development",
+    /// Only that of the last commit, also when it still has to be built. Else what is published now.
+    pub head: bool = false,
+}
+
+pub enum Fetched {
+    /// It stands ready beside the old one: `place` puts it there.
+    Ready { commit: str, bytes: u64 },
+    Current,
+    /// It is being built.
+    Later { text: str },
+}
+
+/// The word that the build master has for this machine.
+pub fn platform_word(uname: str, blood: bool) -> str fails { BuildError } {
+    match uname.trim() {
+        "Linux x86_64" => "intel",
+        "Linux aarch64" => if blood { fail BuildError { text: "there are no built Blood programs for Linux on arm64, build them here: hlab install" } } else { "arm" },
+        // When it has none of a Blood repo for a Mac, it says so.
+        "Darwin arm64" => "macos-arm64",
+        other => fail BuildError { text: "there are no built programs for $other" },
+    }
+}
+
+/// The value of a header, of the last answer when there were more.
+pub fn header(raw: str, name: str) -> str {
+    let found = ""
+    for l in raw.lines() {
+        let low = l.lower()
+        if low.starts_with("$name:") { found = l[name.len() + 1..l.len()].trim().clone() }
+    }
+    found
+}
+
+priv fn drop_note(p: lab_core.Paths, program: str) -> str { "${p.var}/blood_lab/installed/$program.drop" }
+
+/// The version of the program that is here, when it came from the build master and nobody replaced it.
+priv fn drop_of(p: lab_core.Paths, program: str) -> str needs { std.sys.Fs } {
+    let words = std.text.split_whitespace(std.sys.Fs.read_text(drop_note(p, program)) ?? return "")
+    if words.len() == 2 && words[1] == "${inode_of("${p.bin}/$program")}" && is_program("${p.bin}/$program") { words[0].clone() } else { "" }
+}
+
+/// Asks for one program. A new one is checked, unpacked, and stands ready as `.NAME.got`.
+pub fn fetch(p: lab_core.Paths, w: Wanted, program: str, platform: str) -> Fetched needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { BuildError } {
+    let part = "${p.bin}/.$program.part"
+    let url = "${builds_url()}/packed/${w.repo}/${w.branch}/$platform/$program?wait=false${if w.head { "&head=true" } else { "" }}"
+    let have = drop_of(p, program)
+    let args: Vec<str> = ["-sS", "--connect-timeout", "20", "--max-time", "900", "--retry", "2", "-D", "-", "-o", part.clone(), "-w", "\ncode: %{http_code}\n"]
+    if have != "" { args.push("-H"); args.push("If-None-Match: \"$have\"") }
+    args.push(url)
+    std.sys.Fs.remove(part) ?? ()
+    let head = run_step("", "curl", args)?
+    defer { std.sys.Fs.remove(part) ?? () }
+    match header(head, "code") {
+        "304" => return .Current,
+        "202" => return .Later { text: said_in(part) },
+        "200" => (),
+        code => fail BuildError { text: "$program: the build master answers $code: ${said_in(part)}" },
+    }
+    let packed = std.sys.Fs.read(part) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot read $part: $kind" } }
+    let sum = std.crypto.Sha256.new()
+    sum.update(packed)
+    let want = header(head, "x-hero-sha256")
+    let got = hex(std.crypto.Sha256.finish(mut sum))
+    if want != got { fail BuildError { text: "$program: what came is not what the build master sent (sha256 $got, not $want)" } }
+    let drop = header(head, "x-hero-drop")
+    if drop == "" { fail BuildError { text: "$program: the build master does not say its version" } }
+    let bytes = std.compress.zstd.decompress(packed, 4_000_000_000) catch { _ => fail BuildError { text: "$program: cannot unpack it" } }
+    let to = "${p.bin}/.$program.got"
+    std.sys.Fs.remove(to) ?? ()
+    std.sys.Fs.write(to, bytes) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot write $to: $kind" } }
+    let _ = run_step("", "chmod", ["755", to.clone()])?
+    std.sys.Fs.make_dir_all("${p.var}/blood_lab/installed") ?? ()
+    std.sys.write_text("${drop_note(p, program)}.got", drop) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot note the version of $program: $kind" } }
+    .Ready { commit: header(head, "x-hero-commit"), bytes: packed.len() }
+}
+
+/// What an answer without a program says, in one line.
+priv fn said_in(path: str) -> str needs { std.sys.Fs } {
+    let lines = (std.sys.Fs.read_text(path) ?? "").trim().lines()
+    if lines.is_empty() { "nothing more" } else { lines[0].clone() }
+}
+
+priv fn hex(b: [u8]) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for x in b { let (h, l) = ((x / 16).to_u64(), (x % 16).to_u64()); out.push(digits[h..h + 1]); out.push(digits[l..l + 1]) }
+    out
+}
+
+/// Puts what stands ready in its place. In one step: a program that runs goes on with the old file.
+pub fn place(p: lab_core.Paths, program: str) needs { std.sys.Fs, std.sys.Process } fails { BuildError } { place_as(p, program, program)? }
+
+/// The same, under another name.
+pub fn place_as(p: lab_core.Paths, program: str, name: str) needs { std.sys.Fs, std.sys.Process } fails { BuildError } {
+    let _ = run_step("", "mv", ["-f", "${p.bin}/.$program.got", "${p.bin}/$name"])?
+    let note = drop_note(p, program)
+    let drop = std.sys.Fs.read_text("$note.got") ?? ""
+    std.sys.Fs.remove("$note.got") ?? ()
+    std.sys.write_text(note, "${drop.trim()} ${inode_of("${p.bin}/$name")}") ?? ()
+}
+
+/// Takes away what stands ready and is not wanted after all.
+pub fn forget(p: lab_core.Paths, program: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove("${p.bin}/.$program.got") ?? ()
+    std.sys.Fs.remove("${drop_note(p, program)}.got") ?? ()
+}
+
+pub fn machine() -> str needs { std.sys.Process } fails { BuildError } { run_step("", "uname", ["-sm"])?.trim().clone() }
+
+/// What a program with a window needs of the system (Ubuntu and Debian).
+pub const WINDOW_LIBRARIES: str = "sudo apt-get install -y libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6 libvulkan1"
+
+/// The libraries that this program asks for and that are not on this machine.
+pub fn missing_libraries(p: lab_core.Paths, program: str) -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = []
+    for l in (run_step("", "ldd", ["${p.bin}/$program"]) ?? "").lines() {
+        if l.contains("=> not found") { out.push(std.text.split_whitespace(l)[0].clone()) }
+    }
+    out
+}

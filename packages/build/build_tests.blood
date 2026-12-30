@@ -228,11 +228,42 @@ test "a Rust program with the same name stays, and so does what another service 
         for f in ["hdocs", "hdocs_ui"] { std.sys.write_text("${p.bin}/$f", "x") ?? () }
         provide { Runs("{ \"info_version\": 4 }\n") } {
             assert lab_build.is_from_rust(p, "hdocs")
+            provide { Runs("{\"info_version\":4,\"description\":\"runs flows, written in Blood\"}\n") } { assert !lab_build.is_from_rust(p, "hdocs") }
             let _ = lab_build.remove_app(p, app, false)
             assert (std.sys.Fs.exists("${p.bin}/hdocs") ?? false) && !(std.sys.Fs.exists("${p.bin}/hdocs_ui") ?? true)
         }
         provide { Runs("[{\"name\": \"a\", \"requires\": [\"hdocs\"], \"pid\": 3}, {\"name\": \"b\", \"requires\": []}]") } {
             assert lab_build.needed_by(p, "hdocs")? == ["a"] && lab_build.needed_by(p, "hpub")?.is_empty()
         }
+    } }
+}
+
+test "a program that misses libraries says which" {
+    let p = lab_core.paths_for_home("/none")
+    provide { std.sys.Host } {
+        provide { Runs("\tlibwayland-client.so.0 => not found\n\tlibc.so.6 => /lib/libc.so.6 (0x1)\n") } { assert lab_build.missing_libraries(p, "hoffice") == ["libwayland-client.so.0"] }
+        provide { Runs("\tnot a dynamic executable\n") } { assert lab_build.missing_libraries(p, "hoffice").is_empty() }
+    }
+}
+
+test "a download: the last answer counts, and what is asked for fits the machine" {
+    let raw = "HTTP/2 302 \r\nx-hero-drop: old\r\n\r\nHTTP/2 200 \r\nX-Hero-Drop: abc \r\n\r\ncode: 200\n"
+    assert lab_build.header(raw, "x-hero-drop") == "abc" && lab_build.header(raw, "code") == "200" && lab_build.header(raw, "etag") == ""
+    assert lab_build.platform_word("Linux x86_64\n", true)? == "intel" && lab_build.platform_word("Darwin arm64", false)? == "macos-arm64"
+    assert lab_build.platform_word("Darwin arm64", true)? == "macos-arm64" && (try lab_build.platform_word("Linux aarch64", true)).is_err() && (try lab_build.platform_word("Plan9 mips", false)).is_err()
+}
+
+test "an answer that is no program changes nothing here" {
+    let p = lab_core.paths_for_home("/none")
+    let w = lab_build.Wanted { repo: "blood_code/blood_publisher", binaries: ["hpub"] }
+    provide { std.sys.Host } { provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all(p.bin) ?? ()
+        std.sys.write_text("${p.bin}/hpub", "x") ?? ()
+        provide { Runs("HTTP/2 404 \r\n\r\ncode: 404\n") } { assert (try lab_build.fetch(p, w, "hpub", "intel")).is_err() }
+        provide { Runs("HTTP/2 202 \r\n\r\ncode: 202\n") } { assert lab_build.fetch(p, w, "hpub", "intel")? is .Later { .. } }
+        provide { Runs("HTTP/2 304 \r\n\r\ncode: 304\n") } { assert lab_build.fetch(p, w, "hpub", "intel")? is .Current }
+        // Says 200, and nothing came.
+        provide { Runs("HTTP/2 200 \r\nx-hero-sha256: 00\r\n\r\ncode: 200\n") } { assert (try lab_build.fetch(p, w, "hpub", "intel")).is_err() }
+        assert std.sys.Fs.read_text("${p.bin}/hpub")? == "x" && !(std.sys.Fs.exists("${p.bin}/.hpub.got") ?? true)
     } }
 }
