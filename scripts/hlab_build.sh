@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 #
-# Brings a machine to `hlab`: the language Blood, the repos that hlab is built from, and hlab itself in
-# ~/hero/bin. All the rest is done by hlab, and this script ends with it: `hlab install`.
+# Brings a machine to `hlab`, in ~/hero/bin. All the rest is done by hlab, and this script ends with it.
+#
+# It downloads hlab from the build master, and hlab downloads the others: `hlab service NAME --download`. That needs no
+# compiler, no code and no login. With --build, or where there is no built hlab (a Mac, Linux on arm64), it gets the
+# language Blood and the repos that hlab is built from, builds it here, and ends with `hlab install`.
 #
 # It can be run again at any time. It never throws work away and never touches data.
 #
@@ -31,6 +34,12 @@ NET_TIMEOUT="${NET_TIMEOUT:-30}"
 
 # Which apps and deployments there are, only hlab knows: `hlab deployments`.
 
+BUILDS_URL="${HERO_BUILD_FARM_URL:-https://herobuilds.gent02.grid.tf}"
+BUILDS_URL="${BUILDS_URL%/}"
+# What hlab installs when nobody says what. The same as USUAL in packages/build/deployments.blood.
+USUAL=workstation
+
+BUILD=0
 ONLY_HLAB=0
 DRY_RUN=0
 FORCE=0
@@ -80,20 +89,23 @@ usage() {
     cat <<EOF
 Usage: $(basename "$0") [OPTIONS] [DEPLOYMENT | APP...]
 
-Brings this machine to hlab, and then runs: hlab install [DEPLOYMENT | APP...]
+Brings this machine to hlab, and hlab brings the rest. All of it comes built from the build master.
+With --build, or where there is no built hlab, it is built here: hlab install [DEPLOYMENT | APP...]
 Without a name that is the usual deployment. Which there are: hlab deployments
 
 Options:
   --branch <NAME>       Git branch to use for hlab (default: $HLAB_REF)
   --only-hlab           Stop when hlab is there
-  --pull                Also fast-forward the repos of the apps
+  --build               Build everything on this machine, to change the code. Gets Blood and the repos
+  --pull                With --build, which it implies: also fast-forward the repos of the apps
   --no-start            Install the apps, and start nothing
-  --force               Take the state of the Forge for blood_lab/blood_lib/blood_oschema/poraui. Local work
+  --force               Implies --build. Take the state of the Forge for blood_lab/blood_lib/blood_oschema/poraui. Local work
                         there is kept: changes in \`git stash\`, commits on a branch hlab_build_kept_<time>
   --dry-run             Print planned actions without modifying anything
   -h, --help            Show this help
 
 Environment:
+  HERO_BUILD_FARM_URL  The build master (default: https://herobuilds.gent02.grid.tf)
   FORGE_KEY   Token of the Forge, for when a repo is private (default: the login that is here)
   FORGE_URL   Forge base URL (default: https://forge.ourworld.tf)
   HLAB_REF    Default git branch (default: development)
@@ -112,10 +124,14 @@ parse_args() {
                 HLAB_REF="$2"; shift 2 ;;
             --only-hlab)
                 ONLY_HLAB=1; shift ;;
-            --pull|--no-start)
+            --build)
+                BUILD=1; shift ;;
+            --pull)
+                BUILD=1; FOR_HLAB+=("$1"); shift ;;
+            --no-start)
                 FOR_HLAB+=("$1"); shift ;;
             --force)
-                FORCE=1; shift ;;
+                BUILD=1; FORCE=1; shift ;;
             --dry-run)
                 DRY_RUN=1; shift ;;
             -h|--help)
@@ -156,13 +172,83 @@ check_folders() {
     [[ "$FORGE_URL" =~ ^https?:// ]] || die "FORGE_URL must begin with https://: '$FORGE_URL'"
     [[ "$NET_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "NET_TIMEOUT is a number of seconds, not '$NET_TIMEOUT'"
     [ "$(id -u)" -ne 0 ] || [ "$HOME" = /root ] || [ "$HOME" = /var/root ] || die "do not run this with sudo: files in $HOME would belong to root"
-    local at="$HOME" free
-    free=$(df -Pk "$at" | awk 'NR == 2 {print int($4 / 1048576)}')
-    [ "${free:-0}" -ge 5 ] || die "only ${free:-0} GB is free on the disk of $at, and 5 GB is needed"
+    [[ "$BUILDS_URL" =~ ^https?:// ]] || die "HERO_BUILD_FARM_URL must begin with https://: '$BUILDS_URL'"
+    need_space 2
     if [ "$DRY_RUN" -eq 0 ]; then
         mkdir -p "$PATH_BIN" "$PATH_CODE"
         [ -w "$PATH_BIN" ] && [ -w "$PATH_CODE" ] || die "cannot write in $PATH_BIN or $PATH_CODE"
     fi
+}
+
+need_space() {
+    local free
+    free=$(df -Pk "$HOME" | awk 'NR == 2 {print int($4 / 1048576)}')
+    [ "${free:-0}" -ge "$1" ] || die "only ${free:-0} GB is free on the disk of $HOME, and $1 GB is needed"
+}
+
+# ---------------------------------------------------------------------------
+# The short way: hlab as the build master made it
+# ---------------------------------------------------------------------------
+
+sha256_of() { if has_cmd sha256sum; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+# The programs are packed with zstd, and a new Ubuntu does not have it. Its package can be read without root.
+# Says where zstd is, or nothing.
+find_zstd() {
+    if has_cmd zstd; then command -v zstd; return 0; fi
+    local dir="${XDG_CACHE_HOME:-$HOME/.cache}/hlab_zstd"
+    if [ ! -x "$dir/usr/bin/zstd" ] && has_cmd apt-get && has_cmd dpkg-deb; then
+        rm -rf "$dir"; mkdir -p "$dir"
+        (cd "$dir" && apt-get download zstd && dpkg-deb -x zstd_*.deb .) >/dev/null 2>&1 || true
+    fi
+    if "$dir/usr/bin/zstd" --version >/dev/null 2>&1; then echo "$dir/usr/bin/zstd"; fi
+}
+
+# get_program NAME ZSTD: puts it beside its place, checked and unpacked, as .NAME.hlab_build. Else 1, and says why.
+get_program() {
+    local name="$1" part="$PATH_BIN/.$1.hlab_build" code want
+    # Without a finished build it waits until there is one.
+    code=$(curl -sS --connect-timeout "$NET_TIMEOUT" --max-time 900 --retry 2 -D "$part.head" -o "$part.zst" -w '%{http_code}' \
+        "$BUILDS_URL/packed/$FORGE_ORG/blood_lab/$HLAB_REF/intel/$name?timeout=600") || code="no answer"
+    if [ "$code" != 200 ]; then
+        warn "$name: the build master says $code$([ ! -s "$part.zst" ] || printf ': %s' "$(head -c 200 "$part.zst" | tr -cd '[:print:]')")"
+        rm -f "$part".*; return 1
+    fi
+    want=$(tr -d '\r' < "$part.head" | sed -n 's/^x-hero-sha256: *//Ip' | tail -1)
+    if [ -z "$want" ] || [ "$(sha256_of "$part.zst")" != "$want" ]; then
+        rm -f "$part".*; die "$name: what came is not what the build master sent. Try again"
+    fi
+    if ! "$2" -dqf "$part.zst" -o "$part" || ! chmod 755 "$part"; then rm -f "$part" "$part".*; warn "$name: cannot be unpacked"; return 1; fi
+    rm -f "$part".*
+}
+
+# 1: there is no built hlab for this machine, so it has to be built.
+download_hlab() {
+    STEP="download hlab"
+    local host zstd
+    host="$(uname -s) $(uname -m)"
+    if [ "$host" != "Linux x86_64" ]; then say "There are no built programs for $host: everything is built here"; return 1; fi
+    has_cmd curl || die "curl is not installed: sudo apt-get install curl ca-certificates"
+    # hero_proc, under all services, is started in it.
+    if [ "$ONLY_HLAB" -eq 0 ] && [[ " ${FOR_HLAB[*]-} " != *" --no-start "* ]] && ! has_cmd screen &&
+       ! [ -S "$PATH_ROOT/var/sockets/local/hero_proc/rpc_bin.sock" ]; then
+        die "screen is needed to start the services: sudo apt-get install screen"
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then say "[dry-run] download hlab and hlab_ui ($HLAB_REF) from $BUILDS_URL to $PATH_BIN"; return 0; fi
+    zstd=$(find_zstd)
+    [ -n "$zstd" ] || die "zstd is needed to unpack the programs: sudo apt-get install zstd (or build them here: --build)"
+    say "Downloading hlab ($HLAB_REF) from $BUILDS_URL..."
+    get_program hlab "$zstd" || { warn "hlab cannot be downloaded, so it is built here. That needs a compiler and some minutes"; return 1; }
+    if [ -z "$("$PATH_BIN/.hlab.hlab_build" apps names 2>/dev/null)" ]; then
+        rm -f "$PATH_BIN/.hlab.hlab_build"
+        warn "the hlab of the build master does not run on this machine, so it is built here"
+        return 1
+    fi
+    mv -f "$PATH_BIN/.hlab.hlab_build" "$PATH_BIN/hlab" || die "cannot write $PATH_BIN/hlab"
+    # Its window: hlab does its work without.
+    if get_program hlab_ui "$zstd"; then mv -f "$PATH_BIN/.hlab_ui.hlab_build" "$PATH_BIN/hlab_ui"; fi
+    export PATH="$PATH_BIN:$PATH"
+    ok "$("$PATH_BIN/hlab" --version) is in $PATH_BIN"
 }
 
 preflight() {
@@ -171,6 +257,7 @@ preflight() {
     os=$(uname -s)
     arch=$(uname -m)
     say "Host: $os ($arch), target branch: $HLAB_REF"
+    need_space 5
 
     for tool in git curl make python3; do
         has_cmd "$tool" || die "required tool '$tool' is not installed on PATH"
@@ -419,21 +506,29 @@ advise_path() {
 main() {
     parse_args "$@"
     check_folders
-    preflight
     take_lock
-    find_login
-    ensure_repo "blood_lib"
-    ensure_repo "poraui"
-    ensure_repo "blood_oschema"
-    ensure_repo "blood_lab"
-    ensure_blood_toolchain
-    build_and_install_hlab
+    local ask names
+    if [ "$BUILD" -eq 0 ] && download_hlab; then
+        names=$(IFS=,; echo "${WANTED[*]-}")
+        ask=(service "${names:-$USUAL}" --download ${FOR_HLAB[@]+"${FOR_HLAB[@]}"})
+    else
+        BUILD=1
+        preflight
+        find_login
+        ensure_repo "blood_lib"
+        ensure_repo "poraui"
+        ensure_repo "blood_oschema"
+        ensure_repo "blood_lab"
+        ensure_blood_toolchain
+        build_and_install_hlab
+        ask=(install ${WANTED[@]+"${WANTED[@]}"} ${FOR_HLAB[@]+"${FOR_HLAB[@]}"})
+    fi
     advise_path
-    if [ "$ONLY_HLAB" -eq 1 ]; then ok "hlab is there. The rest: hlab install"; return 0; fi
+    if [ "$ONLY_HLAB" -eq 1 ]; then ok "hlab is there. The rest: hlab ${ask[*]}"; return 0; fi
 
-    STEP="hlab install"
-    local ask=(install ${WANTED[@]+"${WANTED[@]}"} ${FOR_HLAB[@]+"${FOR_HLAB[@]}"})
+    STEP="hlab ${ask[0]}"
     if [ "$DRY_RUN" -eq 1 ]; then
+        if [ "$BUILD" -eq 0 ]; then say "[dry-run] $PATH_BIN/hlab ${ask[*]}"; return 0; fi
         # On a new machine there is no hlab to ask yet, and an old one does not know `install`.
         if [ -x "$PATH_BIN/hlab" ] && "$PATH_BIN/hlab" help install >/dev/null 2>&1; then "$PATH_BIN/hlab" "${ask[@]}" --dry-run
         else say "[dry-run] $PATH_BIN/hlab ${ask[*]}"; fi
@@ -444,6 +539,7 @@ main() {
     "$PATH_BIN/hlab" "${ask[@]}" || code=$?
     [ "$code" -eq 0 ] || { DIED=1; warn "not all is well, see above. Again: hlab ${ask[*]}"; exit "$code"; }
     ok "All is there."
+    if [ "$BUILD" -eq 0 ]; then say "What is new later: hlab service ${ask[1]} --update"; fi
 }
 
 # Nothing here asks anything, and with `curl | bash` the input is this script.

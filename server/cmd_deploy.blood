@@ -254,7 +254,7 @@ priv fn downloaded(p: lab_core.Paths, names: Vec<str>, start: bool, newest: bool
             .Some(.Rust { service }) => {
                 let here = lab_build.is_program("${p.bin}/${service.name}")
                 if here && (!service.blood || lab_build.is_from_rust(p, service.name)) { command_line.say("✓ $n is here, from Rust: lab updates it"); continue }
-                (lab_build.Wanted { repo: service.repo.clone(), binaries: [service.program.clone()], head: newest }, service.blood)
+                (lab_build.Wanted { repo: service.repo.clone(), binaries: [service.name.clone()], program: service.program.clone(), head: newest }, service.blood)
             },
             _ => { command_line.say("  $n is not a program that is downloaded: hlab install $n"); continue },
         }
@@ -310,7 +310,7 @@ priv fn settled(p: lab_core.Paths, c: Coming, start: bool) -> bool needs { std.s
         match lab_build.member(c.name) {
             .Some(.Rust { service }) => {
                 let runs = (lab_services.service_status(p, service.name) ?? lab_services.ServiceStatus {}).state == "running"
-                if fresh { lab_build.place_as(p, service.program, service.name)? }
+                if fresh { lab_build.place(p, service.name)? }
                 if runs && fresh { lab_build.start_platform(p, service, true)? } else if !runs && start { lab_build.start_platform(p, service, false)? }
             },
             .Some(.App { app }) => {

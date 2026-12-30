@@ -4,13 +4,15 @@
 
 ## Quick Install
 
-The script brings a machine to `hlab`: Blood `0.0.28`, the repos `hlab` is built from, and `hlab` itself. The rest `hlab` does: the script ends with `hlab install`.
+The script downloads `hlab` from the build master, and `hlab` downloads the rest and starts it: `hlab service workstation --download`. It needs `curl` and `screen`; no compiler, no code, no login.
 
 ```bash
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash
 ```
 
-With `| bash -s -- NAME...` it installs another deployment or some apps, with `--only-hlab` only `hlab`. Also: `--branch NAME`, `--pull`, `--no-start`, `--dry-run`, and `--force`, which puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge. It can be run again at any time.
+With `| bash -s -- NAME...` it installs another deployment or some apps, with `--only-hlab` only `hlab`. Also: `--branch NAME`, `--no-start`, `--dry-run`.
+
+**To change the code**, use `| bash -s -- --build`: it gets Blood `0.0.28` and the repos, builds `hlab` here, and ends with `hlab install`. It does so by itself where there is no built `hlab`: on a Mac, and on Linux on arm64. `--pull` and `--force` imply it; `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge. It can be run again at any time.
 
 ## Deployments
 
@@ -23,7 +25,7 @@ A deployment is a named set of apps, in `packages/build/deployments.blood`. Each
 | `workstation`, the usual one | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` |
 | `developer`, or `all` | `hoschema`, `blood_buildmaster`, `ui_tools`, `skills`, `hreflex`, `hrouter`, `hproxy` |
 
-`hero_router` and `hero_reflex` are still from Rust: `lab` installs them when they are not here. `hreflex`, `hrouter` and `hproxy`, the Blood versions of these and of `hero_proxy`, are installed beside them and not started. The deployments of servers are in `lab`.
+`hero_router` is still from Rust, and is downloaded when it is not here. `hero_reflex` is the Blood program `hreflex` under that name. `hreflex`, `hrouter` and `hproxy`, the Blood versions of these and of `hero_proxy`, are installed beside them and not started. The deployments of servers are in `lab`.
 
 ## Build & Install from a Local Checkout
 
