@@ -4,9 +4,14 @@ namespace lab_build
 @derive(Eq, Copy)
 pub enum RepoKind { Blood, Rust, Unknown }
 
-pub struct BuildError { pub text: str }
+pub struct BuildError {
+    pub text: str,
+    /// The build itself or its tests failed: a change of the code can mend it.
+    pub in_code: bool = false,
+}
 
 /// The same words as `lab build`, and each step has to be asked for: a build alone changes nothing but `target/`.
+@derive(Copy)
 pub struct BuildOptions {
     /// Optimized. What is installed always is.
     pub release: bool = false,
@@ -33,10 +38,10 @@ pub fn make_target(opts: BuildOptions) -> str {
 
 /// Detect whether `dir` is a Blood repo, a Rust repo, or unknown.
 pub fn detect_kind(dir: str) -> RepoKind needs { std.sys.Fs } {
-    let has_ws = std.sys.Fs.exists("$dir/workspace.blood") catch { _ => false }
-    let has_pkg = std.sys.Fs.exists("$dir/package.blood") catch { _ => false }
+    let has_ws = std.sys.Fs.exists("$dir/workspace.blood") ?? false
+    let has_pkg = std.sys.Fs.exists("$dir/package.blood") ?? false
     if has_ws || has_pkg { return .Blood }
-    let has_cargo = std.sys.Fs.exists("$dir/Cargo.toml") catch { _ => false }
+    let has_cargo = std.sys.Fs.exists("$dir/Cargo.toml") ?? false
     if has_cargo { return .Rust }
     .Unknown
 }
@@ -44,7 +49,7 @@ pub fn detect_kind(dir: str) -> RepoKind needs { std.sys.Fs } {
 priv fn blood_bin() -> str needs { std.sys.Env, std.sys.Fs } {
     let home = std.sys.Env.var("HOME") ?? ""
     let local = "$home/.local/blood/blood"
-    if std.sys.Fs.exists(local) catch { _ => false } { local } else { "blood" }
+    if std.sys.Fs.exists(local) ?? false { local } else { "blood" }
 }
 
 priv fn forge_base_url() -> str needs { std.sys.Env } {
@@ -66,6 +71,11 @@ priv fn run_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Pro
     out.stdout.clone()
 }
 
+/// A step that fails when the code is not good.
+priv fn code_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Process } fails { BuildError } {
+    run_step(dir, prog, args) catch { BuildError { text, .. } => fail BuildError { text, in_code: true } }
+}
+
 /// Ensure a known [[BloodApp]] repo exists under `code_dir`:
 /// - If missing: clones `${FORGE_URL}/${app.org}/${app.repo}.git` onto `app.branch`.
 /// - If present and `pull` is true: fetches `origin/${app.branch}` and fast-forwards when
@@ -73,31 +83,31 @@ priv fn run_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Pro
 pub fn ensure_blood_app_repo(code_dir: str, app: BloodApp, pull: bool) -> (str, Vec<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { BuildError } {
     let log: Vec<str> = []
     let dir = "$code_dir/${app.repo}"
-    let has_git = std.sys.Fs.exists("$dir/.git") catch { _ => false }
+    let has_git = std.sys.Fs.exists("$dir/.git") ?? false
     if !has_git {
-        std.sys.Fs.make_dir_all(code_dir.clone()) catch { _ => () }
+        std.sys.Fs.make_dir_all(code_dir) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot make $code_dir: $kind" } }
         let url = "${forge_base_url()}/${app.org}/${app.repo}.git"
         log.push("→ cloning ${app.org}/${app.repo} (branch ${app.branch}) into $dir")
         let _ = run_step(code_dir, "git", ["clone", "--branch", app.branch.clone(), url, dir.clone()])?
         return (dir, log)
     }
     if pull {
-        let dirty = run_step(dir.clone(), "git", ["status", "--porcelain"]) catch { _ => "" }
+        let dirty = run_step(dir, "git", ["status", "--porcelain"])?
         if !dirty.trim().is_empty() {
             log.push("⚠ ${app.repo} has uncommitted local changes; skipping git pull and building local tree")
             return (dir, log)
         }
         log.push("→ updating ${app.repo} (branch ${app.branch})")
-        let fetch_res = try run_step(dir.clone(), "git", ["fetch", "origin", app.branch.clone()])
+        let fetch_res = try run_step(dir, "git", ["fetch", "origin", app.branch.clone()])
         if fetch_res is .Err(_) {
             log.push("⚠ git fetch failed for ${app.repo}; building local tree")
             return (dir, log)
         }
-        let cur = (run_step(dir.clone(), "git", ["rev-parse", "--abbrev-ref", "HEAD"]) catch { _ => "" }).trim().clone()
+        let cur = run_step(dir, "git", ["rev-parse", "--abbrev-ref", "HEAD"])?.trim().clone()
         if cur != app.branch {
-            let _ = run_step(dir.clone(), "git", ["checkout", app.branch.clone()]) catch { BuildError { text } => fail BuildError { text: "${app.repo} is on branch $cur and cannot go to ${app.branch}: $text" } }
+            let _ = run_step(dir, "git", ["checkout", app.branch.clone()]) catch { BuildError { text } => fail BuildError { text: "${app.repo} is on branch $cur and cannot go to ${app.branch}: $text" } }
         }
-        let ff = try run_step(dir.clone(), "git", ["merge", "--ff-only", "origin/${app.branch}"])
+        let ff = try run_step(dir, "git", ["merge", "--ff-only", "origin/${app.branch}"])
         if ff is .Err(_) {
             log.push("⚠ ${app.repo} cannot fast-forward to origin/${app.branch}; building local HEAD")
         }
@@ -106,9 +116,9 @@ pub fn ensure_blood_app_repo(code_dir: str, app: BloodApp, pull: bool) -> (str, 
 }
 
 priv fn makefile_has_target(dir: str, target: str) -> bool needs { std.sys.Fs } {
-    let mk = std.sys.Fs.read_text("$dir/Makefile") catch { _ => "" }
+    let mk = std.sys.Fs.read_text("$dir/Makefile") ?? ""
     if mk.contains("\n$target:") || mk.starts_with("$target:") { return true }
-    let rmk = std.sys.Fs.read_text("$dir/repo.mk") catch { _ => "" }
+    let rmk = std.sys.Fs.read_text("$dir/repo.mk") ?? ""
     rmk.contains("\n$target:") || rmk.starts_with("$target:")
 }
 
@@ -122,7 +132,7 @@ pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodA
     }
     let target = make_target(opts)
     let starts = opts.start || opts.restart
-    if std.sys.Fs.exists("$dir/Makefile") catch { _ => false } {
+    if std.sys.Fs.exists("$dir/Makefile") ?? false {
         let installs = target == "install"
         if !makefile_has_target(dir, target) {
             if target != "release" { fail BuildError { text: "$dir has no `make $target`" } }
@@ -131,12 +141,12 @@ pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodA
         // Tests first: what fails them is not installed. `check` has them already.
         if opts.run_tests && !opts.check_only {
             log.push("→ make test (in $dir)")
-            let _ = run_step(dir.clone(), "make", ["--no-print-directory", "test"])?
+            let _ = code_step(dir, "make", ["--no-print-directory", "test"])?
         }
         let before: Vec<u64> = []
         if installs && app is .Some(a) { for b in a.binaries { before.push(inode_of("$bin_dir/$b")) } }
         log.push("→ make $target (in $dir)")
-        let out = run_step(dir.clone(), "env", ["PATH_BIN=$bin_dir", "make", "--no-print-directory", target.clone()])?
+        let out = code_step(dir, "env", ["PATH_BIN=$bin_dir", "make", "--no-print-directory", target.clone()])?
         if !out.trim().is_empty() { log.push(out.trim().clone()) }
         if installs && app is .Some(a) {
             for i in 0..a.binaries.len() {
@@ -151,9 +161,9 @@ pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodA
             let word = if opts.restart { "restart" } else { "start" }
             if app is .Some(a) {
                 if a.server == "" { log.push("${a.app} has no server: nothing to $word") }
-                else { log.push(run_step(dir.clone(), "$bin_dir/${a.server}", ["--$word"])?.trim().clone()) }
+                else { log.push(run_step(dir, "$bin_dir/${a.server}", ["--$word"])?.trim().clone()) }
             } else if makefile_has_target(dir, word) {
-                log.push(run_step(dir.clone(), "make", ["--no-print-directory", word])?.trim().clone())
+                log.push(run_step(dir, "make", ["--no-print-directory", word])?.trim().clone())
             } else { fail BuildError { text: "$dir has no `make $word`" } }
         }
         return log
@@ -161,19 +171,30 @@ pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodA
     if target == "install" { fail BuildError { text: "$dir has no Makefile, so nothing says how to install it" } }
     let b = blood_bin()
     log.push("→ blood --all-errors check (in $dir)")
-    let _ = run_step(dir.clone(), b.clone(), ["--all-errors", "check"])?
+    let _ = code_step(dir, b, ["--all-errors", "check"])?
     if opts.run_tests {
         log.push("→ blood test (in $dir)")
-        let out = run_step(dir.clone(), b.clone(), ["test"])?
+        let out = code_step(dir, b, ["test"])?
         if !out.trim().is_empty() { log.push(out.trim().clone()) }
     }
-    if !opts.check_only {
+    if is_library(dir) {
+        if !opts.check_only { log.push("$dir is a library: there is no program to build") }
+    } else if !opts.check_only {
         log.push("→ blood build (in $dir)")
         let bargs: Vec<str> = if opts.release { ["build"] } else { ["build", "--dev"] }
-        let out = run_step(dir, b, bargs)?
+        let out = code_step(dir, b, bargs)?
         if !out.trim().is_empty() { log.push(out.trim().clone()) }
     }
     log
+}
+
+/// One package without an `entry`, and no Makefile that says otherwise: it has no program.
+pub fn is_library(dir: str) -> bool needs { std.sys.Fs } {
+    if std.sys.Fs.exists("$dir/Makefile") ?? true { return false }
+    let text: Option<str> = try std.sys.Fs.read_text("$dir/package.blood")
+    let .Some(t) = text else { return false }
+    for l in t.lines() { if l.trim().starts_with("entry:") { return false } }
+    true
 }
 
 /// Which file it is, or 0 when it is not there.

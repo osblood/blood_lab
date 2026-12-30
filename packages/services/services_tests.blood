@@ -4,8 +4,8 @@ test "keeps are written as lab reads them, one line for a repo, and a note stays
     provide { std.sys.MemFs() } {
         let path = "/home/u/hero/var/lab/keeps.toml"
         assert load_keeps(path)?.is_empty()
-        let _ = set_keep(path, "lhumina_code/hero_router", "abc123456789abcdef", "stable  release")?
-        let two = set_keep(path, "blood_foundry", "build-def987654321", "")?
+        let _ = set_keep(path, KeepEntry { service: "lhumina_code/hero_router", commit: "abc123456789abcdef", note: "stable  release" })?
+        let two = set_keep(path, KeepEntry { service: "blood_foundry", commit: "build-def987654321", note: "" })?
         assert two.len() == 2 && two[0].service == "blood_foundry" && two[1].commit == "build-abc123456789"
         assert std.sys.Fs.read_text(path)? == "\"blood_foundry\" = \"build-def987654321\"\n\"hero_router\" = \"build-abc123456789\" # stable release\n"
         assert load_keeps(path)?[1].note == "stable release"
@@ -23,8 +23,8 @@ test "keeps are written as lab reads them, one line for a repo, and a note stays
 test "what lab would refuse is not written" {
     provide { std.sys.MemFs() } {
         let path = "/k.toml"
-        for bad in ["latest-main", "build-ABCDEF012345", "build-abc", "build-0123456789abc", "abc", ""] { assert (try set_keep(path, "hero_db", bad, "")) is .Err(_) }
-        for bad in ["hero_lab", "a/b/c", "", "a b"] { assert (try set_keep(path, bad, "build-0123456789ab", "")) is .Err(_) }
+        for bad in ["latest-main", "build-ABCDEF012345", "build-abc", "build-0123456789abc", "abc", ""] { assert (try set_keep(path, KeepEntry { service: "hero_db", commit: bad.clone(), note: "" })) is .Err(_) }
+        for bad in ["hero_lab", "a/b/c", "", "a b"] { assert (try set_keep(path, KeepEntry { service: bad.clone(), commit: "build-0123456789ab", note: "" })) is .Err(_) }
         assert (try replace_keeps(path, ["a", "b"], ["build-0123456789ab"])) is .Err(_)
         assert !(std.sys.Fs.exists(path)?)
     }
@@ -34,7 +34,7 @@ test "a file of before is read, and written anew" {
     provide { std.sys.MemFs() } {
         let path = "/k.toml"
         std.sys.Fs.write_atomic(path, std.bytes.of_str("[hero_db]\ncommit = \"0123456789abcdef\"\nnote = \"n\"\n"))?
-        let _ = set_keep(path, "hero_x", "build-0123456789ab", "")?
+        let _ = set_keep(path, KeepEntry { service: "hero_x", commit: "build-0123456789ab", note: "" })?
         assert std.sys.Fs.read_text(path)? == "\"hero_db\" = \"build-0123456789ab\" # n\n\"hero_x\" = \"build-0123456789ab\"\n"
     }
 }

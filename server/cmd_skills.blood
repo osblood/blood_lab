@@ -116,10 +116,13 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
     }
 
     if sub == "show" {
+        let known = false
+        for s in res.skills { if s.name == arg { known = true } }
+        if !known { return failed("skills show", "skill not found: $arg") }
         let body = lab_skills.expand_includes(res.skills, arg, [arg.clone()]) catch {
             lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln(text); return 1 }
         }
-        std.sys.Stdio.write_out(std.bytes.of_str(body)) catch { _ => () }
+        std.sys.Stdio.write_out(std.bytes.of_str(if body.ends_with("\n") { body } else { "$body\n" })) catch { std.sys.IoError { kind, .. } => return failed("skills show", "cannot write: $kind") }
         return 0
     }
 

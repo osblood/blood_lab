@@ -35,7 +35,7 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 
 | Command | What it does |
 | :--- | :--- |
-| `hlab build [NAME...\|--all] [--install\|--start\|--restart [--fast]] [-u\|--pull] [--test] [--release] [--check] [--dry-run]` | Build Blood repos (`hnav`, `hboard`, a repo name, or `.`). Alone it only builds in `target/` |
+| `hlab build [NAME...\|--all] [--install\|--start\|--restart [--fast]] [-u\|--pull] [--test] [--release] [--check] [--repair\|--fix] [--dry-run]` | Build Blood repos (`hnav`, `hboard`, a repo name, or `.`). Alone it only builds in `target/`. `--repair` lets an AI agent mend what does not build |
 | `hlab service NAME[,NAME] <status\|start\|stop\|restart\|kill\|logs>` | One service of `hero_proc`; also `--VERB` and `VERB NAME`. `logs` takes `--lines N` and `--follow` |
 | `hlab services [--running\|--failed] [--json]` | All services |
 | `hlab repo <list\|status\|path\|coderoot\|pull\|commit\|push\|branch\|branches\|clone\|find\|info\|user\|new\|delete>` | Checkouts and the Forge. `branch BRANCH [NAME]` goes to a branch, `push --all` pushes every Blood repo, `blood_lib` first |
@@ -58,6 +58,11 @@ On purpose not as in `lab`:
 | `service NAME` shows the status | installs and starts it | looking changes nothing |
 | `repo new` makes a private repo | visible, unless `-p` | public is asked for with `--public` |
 | `repo pull` is fast-forward only | commits local work and merges | nothing is committed unasked |
+| `repo branch B` takes local work along | commits and pushes it first | same |
+| `repo push` with changes needs `-m` | makes a message with a model | who changes something says why |
+| `repo list` shows the checkouts here | asks the Forge | `repo find` asks the Forge |
+| `service NAME status` gives 3 when it does not run | gives 0 | a script can ask it |
+| `secrets set FORGE_TOKEN` is refused | also sets login and email | lab does it |
 | `agent` starts `claude` | `kimi` for one instruction | say `--kimi` |
 
 ## Specification Ebook

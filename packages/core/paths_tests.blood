@@ -14,9 +14,9 @@ test "paths derive strictly from home" {
 
 test "render_path_exports emits bash and json" {
     let p = lab_core.paths_for_home("/home/alice")
-    let sh = lab_core.render_path_exports(p, "bash") catch { _ => "" }
+    let sh = lab_core.render_path_exports(p, "bash")?
     assert sh.contains("export PATH_ROOT=\"/home/alice/hero\"")
     assert sh.contains("export PATH_CODE=\"/home/alice/hero/code\"")
-    let js = lab_core.render_path_exports(p, "json") catch { _ => "" }
-    assert js.contains("\"/home/alice/hero/code\"")
+    let js = lab_core.render_path_exports(p, "json")?
+    assert js.contains("\"PATH_CODE\":\"/home/alice/hero/code\"")
 }

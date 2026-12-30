@@ -5,6 +5,7 @@ namespace lab_skills
 
 pub const PERSONAL_MARKER: str = "<!-- personal:begin -->"
 
+@derive(Copy)
 pub struct SyncOptions {
     pub dry_run: bool = false,
 }
@@ -22,14 +23,15 @@ pub struct SyncReport {
     pub dry_run: bool = false,
 }
 
+priv fn entries_of(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { SkillsError } {
+    std.sys.Fs.list(dir) catch { std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot read $dir: $kind" } }
+}
+
 /// Remove a file, symlink, or directory tree safely (never follows symlinks).
 pub fn remove_tree(path: str) needs { std.sys.Fs } fails { SkillsError } {
-    let st = std.sys.Fs.lstat(path) catch { _ => return () }
+    let st = std.sys.Fs.lstat(path) ?? return ()
     if st.kind == std.sys.FileKind.Dir {
-        let entries = std.sys.Fs.list(path) catch { _ => [] }
-        for e in entries {
-            remove_tree("$path/${e.name}")?
-        }
+        for e in entries_of(path)? { remove_tree("$path/${e.name}")? }
     }
     std.sys.Fs.remove(path) catch {
         std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot remove $path: $kind" }
@@ -52,8 +54,7 @@ pub fn ensure_real_dir(path: str) needs { std.sys.Fs } fails { SkillsError } {
 
 priv fn copy_tree(src: str, dst: str) needs { std.sys.Fs } fails { SkillsError } {
     ensure_real_dir(dst)?
-    let entries = std.sys.Fs.list(src) catch { _ => return () }
-    for e in entries {
+    for e in entries_of(src)? {
         if e.name.starts_with(".") { continue }
         let from = "$src/${e.name}"
         let to = "$dst/${e.name}"
@@ -71,8 +72,7 @@ priv fn copy_tree(src: str, dst: str) needs { std.sys.Fs } fails { SkillsError }
 }
 
 priv fn copy_skill_assets(skill_dir: str, dest_dir: str) needs { std.sys.Fs } fails { SkillsError } {
-    let entries = std.sys.Fs.list(skill_dir) catch { _ => return () }
-    for e in entries {
+    for e in entries_of(skill_dir)? {
         if e.kind == std.sys.FileKind.Dir && is_subdir(e.name) {
             copy_tree("$skill_dir/${e.name}", "$dest_dir/${e.name}")?
         }
@@ -148,14 +148,14 @@ pub fn sync_to_home(roots: [RootSpec], home: str, stamp: str, opts: SyncOptions)
 
     // Remove stale managed skill directories (keeping dotfiles such as `.lab-stamp`).
     let removed: u64 = 0
-    for e in std.sys.Fs.list(claude_dir) catch { _ => [] } {
+    for e in entries_of(claude_dir)? {
         if e.name.starts_with(".") { continue }
         if !wanted_claude.contains(e.name) {
             remove_tree("$claude_dir/${e.name}")?
             removed += 1
         }
     }
-    for e in std.sys.Fs.list(agy_dir) catch { _ => [] } {
+    for e in entries_of(agy_dir)? {
         if e.name.starts_with(".") { continue }
         if !wanted_agy.contains(e.name) {
             remove_tree("$agy_dir/${e.name}")?

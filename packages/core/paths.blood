@@ -45,7 +45,21 @@ pub struct CoreError { pub text: str }
 /// Render `hlab path --shell <bash|zsh|sh|json>` output.
 pub fn render_path_exports(p: Paths, shell: str) -> str fails { CoreError } {
     if shell == "json" {
-        return "${std.json.encode(p)}\n"
+        // The names of the exports, as in lab.
+        let w = std.json.Writer.new()
+        w.begin_object()
+        w.key("PATH")
+        w.begin_array()
+        w.str(p.bin)
+        w.str(p.host_bin)
+        w.end_array()
+        w.field_str("PATH_BUILD", p.build)
+        w.field_str("PATH_CODE", p.code)
+        w.field_str("PATH_ROOT", p.root)
+        w.field_str("PATH_SOCKETS", p.sockets)
+        w.field_str("PATH_VAR", p.var)
+        w.end_object()
+        return "${std.json.Writer.finish(move w)}\n"
     }
     if shell == "bash" || shell == "zsh" || shell == "sh" {
         return "export PATH_ROOT=\"${p.root}\"\nexport PATH_CODE=\"${p.code}\"\nexport PATH_BUILD=\"${p.build}\"\nexport PATH_VAR=\"${p.var}\"\nexport PATH_SOCKETS=\"${p.sockets}\"\nexport PATH=\"${p.bin}:${p.host_bin}:$$HOME/.local/blood:$$PATH\"\n"

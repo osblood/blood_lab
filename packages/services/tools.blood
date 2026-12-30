@@ -14,40 +14,40 @@ pub struct InfoCheckReport {
 pub fn infocheck(dir: str) -> InfoCheckReport needs { std.sys.Fs } {
     let issues: Vec<str> = []
     let passed: u64 = 0
-    let has_ws = std.sys.Fs.exists("$dir/workspace.blood") catch { _ => false }
-    let has_pkg = std.sys.Fs.exists("$dir/package.blood") catch { _ => false }
-    let has_cargo = std.sys.Fs.exists("$dir/Cargo.toml") catch { _ => false }
+    let has_ws = std.sys.Fs.exists("$dir/workspace.blood") ?? false
+    let has_pkg = std.sys.Fs.exists("$dir/package.blood") ?? false
+    let has_cargo = std.sys.Fs.exists("$dir/Cargo.toml") ?? false
     let kind = if has_ws || has_pkg { "blood" } else if has_cargo { "rust" } else { "docs" }
 
-    if std.sys.Fs.exists("$dir/README.md") catch { _ => false } { passed += 1 }
+    if std.sys.Fs.exists("$dir/README.md") ?? false { passed += 1 }
     else { issues.push("missing root README.md") }
 
     let manifest = "$dir/hero_repo.toml"
-    if std.sys.Fs.exists(manifest) catch { _ => false } {
-        let raw = std.sys.Fs.read_text(manifest) catch { _ => "" }
-        if (try toml.parse(raw)) is .Ok(doc) {
+    if std.sys.Fs.exists(manifest) ?? false {
+        let raw: Option<str> = try std.sys.Fs.read_text(manifest)
+        if raw is .Some(text) && (try toml.parse(text)) is .Ok(doc) {
             passed += 1
             if toml_str(doc, "name").is_empty() { issues.push("hero_repo.toml: missing top-level 'name'") } else { passed += 1 }
             if toml_str(doc, "description").is_empty() { issues.push("hero_repo.toml: missing top-level 'description'") } else { passed += 1 }
         } else {
-            issues.push("hero_repo.toml: invalid TOML syntax")
+            issues.push("hero_repo.toml: cannot be read, or is no TOML")
         }
     } else {
         issues.push("missing root hero_repo.toml")
     }
 
     if kind == "blood" && has_ws {
-        let ws = std.sys.Fs.read_text("$dir/workspace.blood") catch { _ => "" }
+        let ws = std.sys.Fs.read_text("$dir/workspace.blood") ?? ""
         if ws.contains("toolchain: \"0.0.26\"") { passed += 1 }
         else { issues.push("workspace.blood: expected toolchain \"0.0.26\"") }
     }
 
-    if std.sys.Fs.exists("$dir/services") catch { _ => false } {
-        let entries = std.sys.Fs.list("$dir/services") catch { _ => [] }
+    if std.sys.Fs.exists("$dir/services") ?? false {
+        let entries = std.sys.Fs.list("$dir/services") catch { std.sys.IoError { kind, .. } => { issues.push("services: cannot be read ($kind)"); [] } }
         for e in entries {
             if e.kind != std.sys.FileKind.Dir || e.name.starts_with(".") { continue }
             let svc_toml = "$dir/services/${e.name}/service.otoml"
-            if std.sys.Fs.exists(svc_toml) catch { _ => false } { passed += 1 }
+            if std.sys.Fs.exists(svc_toml) ?? false { passed += 1 }
             else { issues.push("services/${e.name}: missing service.otoml") }
         }
     }

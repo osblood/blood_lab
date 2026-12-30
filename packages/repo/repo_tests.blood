@@ -20,6 +20,6 @@ test "resolve_unique refuses ambiguous matches" {
     ]
     let err = try { let _ = lab_repo.resolve_unique(repos, "lab")?; "" } catch { lab_repo.RepoError { text } => text }
     assert err.contains("ambiguous")
-    let ok = lab_repo.resolve_unique(repos, "blood_lab") catch { _ => lab_repo.LocalRepo { name: "", path: "" } }
+    let ok = lab_repo.resolve_unique(repos, "blood_lab")?
     assert ok.name == "blood_lab"
 }

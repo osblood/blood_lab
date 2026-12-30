@@ -62,7 +62,7 @@ pub fn parse_http_response(raw: str) -> HttpReply fails { RpcError } {
     let split = raw.find_from("\r\n\r\n", 0) catch { _ => fail RpcError { text: "invalid HTTP response (no header boundary)" } }
     let headers = raw[0..split].clone()
     let body_raw = raw[split + 4..raw.len()].clone()
-    let first_line_end = headers.find_from("\r\n", 0) catch { _ => headers.len() }
+    let first_line_end = headers.find_from("\r\n", 0) ?? headers.len()
     let status_line = headers[0..first_line_end].clone()
     let parts = status_line.split(" ")
     if parts.len() < 2 { fail RpcError { text: "invalid HTTP status line: $status_line" } }
@@ -78,8 +78,8 @@ pub fn unwrap_jsonrpc_result(body: str) -> str fails { RpcError } {
     let cur = std.json.Cursor.new(bytes)
     let err_opt = cur.opt_field("error") catch { e => fail RpcError { text: "invalid JSON-RPC response: ${e.format()}" } }
     if err_opt is .Some(err_c) {
-        let code = err_c.i64_or("code", -1) catch { _ => -1 }
-        let msg = err_c.str_or("message", "RPC error") catch { _ => "RPC error" }
+        let code = err_c.i64_or("code", -1) ?? -1
+        let msg = err_c.str_or("message", "RPC error") ?? "RPC error"
         fail RpcError { code, text: msg }
     }
     let res_opt = cur.opt_field("result") catch { e => fail RpcError { text: "invalid JSON-RPC response: ${e.format()}" } }
@@ -88,8 +88,11 @@ pub fn unwrap_jsonrpc_result(body: str) -> str fails { RpcError } {
     std.text.from_utf8(raw_bytes.to_vec()) catch { _ => fail RpcError { text: "non-UTF8 JSON-RPC result" } }
 }
 
-/// Send one JSON-RPC 2.0 call to a Unix domain socket HTTP endpoint (`rpc.sock`) and return the raw JSON `result`.
-pub fn unix_jsonrpc(sock_path: str, http_path: str, method: str, params_json: str) -> str needs { std.sys.Net, std.sys.Unix } fails { RpcError } {
+/// Where a service listens: its `rpc.sock`, and the path of a domain on it.
+pub struct Endpoint { pub sock: str, pub path: str }
+
+/// Send one JSON-RPC 2.0 call to a Unix domain socket HTTP endpoint and return the raw JSON `result`.
+pub fn unix_jsonrpc(at: Endpoint, method: str, params_json: str) -> str needs { std.sys.Net, std.sys.Unix } fails { RpcError } {
     let w = std.json.Writer.new()
     w.begin_object()
     w.field_str("jsonrpc", "2.0")
@@ -98,28 +101,28 @@ pub fn unix_jsonrpc(sock_path: str, http_path: str, method: str, params_json: st
     w.field_raw("params", params_json) catch { e => fail RpcError { text: "invalid params JSON: ${e.format()}" } }
     w.end_object()
     let req_body = std.json.Writer.finish(move w)
-    let req_bytes = build_http_post(http_path, req_body)
+    let req_bytes = build_http_post(at.path, req_body)
 
-    let fd = std.sys.Unix.connect(sock_path) catch {
-        std.sys.IoError { kind, .. } => fail RpcError { code: -32058, text: "cannot connect to $sock_path ($kind)" }
+    let fd = std.sys.Unix.connect(at.sock) catch {
+        std.sys.IoError { kind, .. } => fail RpcError { code: -32058, text: "cannot connect to ${at.sock} ($kind)" }
     }
     defer std.sys.Net.close_quiet(move fd)
 
     std.sys.Net.send(fd, req_bytes) catch {
-        std.sys.IoError { kind, .. } => fail RpcError { text: "send failed on $sock_path ($kind)" }
+        std.sys.IoError { kind, .. } => fail RpcError { text: "send failed on ${at.sock} ($kind)" }
     }
 
     let rx = std.bytes.Bytes.new()
     while true {
         let got = std.sys.Net.recv_upto(fd, mut rx, 65536) catch {
-            std.sys.IoError { kind, .. } => fail RpcError { text: "recv failed on $sock_path ($kind)" }
+            std.sys.IoError { kind, .. } => fail RpcError { text: "recv failed on ${at.sock} ($kind)" }
         }
         if got == 0 { break }
     }
-    let raw = rx.to_str() catch { _ => fail RpcError { text: "non-UTF8 HTTP response from $sock_path" } }
+    let raw = rx.to_str() catch { _ => fail RpcError { text: "non-UTF8 HTTP response from ${at.sock}" } }
     let reply = parse_http_response(raw)?
     if reply.status < 200 || reply.status >= 300 {
-        fail RpcError { code: reply.status.to_i64(), text: "HTTP ${reply.status} from $sock_path$http_path: ${reply.body.trim()}" }
+        fail RpcError { code: reply.status.to_i64(), text: "HTTP ${reply.status} from ${at.sock}${at.path}: ${reply.body.trim()}" }
     }
     unwrap_jsonrpc_result(reply.body)?
 }

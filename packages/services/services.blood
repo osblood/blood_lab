@@ -13,7 +13,7 @@ pub struct ServiceStatus {
     pub error: str = "",
 }
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct ProcSummary {
     pub alive: bool = false,
     pub total: u64 = 0,
@@ -29,7 +29,7 @@ pub fn proc_sock(paths: lab_core.Paths) -> str {
 
 priv fn call_proc(paths: lab_core.Paths, domain: str, method: str, params_json: str) -> str needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
     let sock = proc_sock(paths)
-    lab_core.unix_jsonrpc(sock, "/api/$domain/rpc", method, params_json) catch {
+    lab_core.unix_jsonrpc(lab_core.Endpoint { sock: sock.clone(), path: "/api/$domain/rpc" }, method, params_json) catch {
         lab_core.RpcError { code, text } => {
             if code == -32058 {
                 fail ServicesError { text: "hero_proc does not answer on $sock — start it with `hero_proc --server` or `hlab init`" }
@@ -41,8 +41,8 @@ priv fn call_proc(paths: lab_core.Paths, domain: str, method: str, params_json: 
 
 /// Check if `hero_proc` daemon is alive.
 pub fn proc_alive(paths: lab_core.Paths) -> bool needs { std.sys.Net, std.sys.Unix } {
-    let raw = call_proc(paths, "system", "ping", "{}") catch { _ => return false }
-    std.json.decode<bool>(raw) catch { _ => raw.trim() == "true" }
+    let raw = call_proc(paths, "system", "ping", "{}") ?? return false
+    std.json.decode<bool>(raw) ?? false
 }
 
 /// List all registered service names in `hero_proc`.
@@ -68,7 +68,7 @@ pub fn list_statuses(paths: lab_core.Paths) -> Vec<ServiceStatus> needs { std.sy
     let names = service_names(paths)?
     let out: Vec<ServiceStatus> = []
     for n in names {
-        let st = service_status(paths, n) catch { _ => ServiceStatus { name: n.clone(), state: "unknown" } }
+        let st = service_status(paths, n) catch { ServicesError { text } => ServiceStatus { name: n.clone(), state: "unknown", error: text } }
         out.push(st)
     }
     out
@@ -102,7 +102,7 @@ pub fn service_action(paths: lab_core.Paths, name: str, action: str) -> str need
 /// Read recent log lines for a service via `hero_proc` CLI.
 pub fn service_logs(paths: lab_core.Paths, name: str, lines: u64) -> str needs { std.sys.Process, std.sys.Fs } fails { ServicesError } {
     let bin = "${paths.bin}/hero_proc"
-    let prog = if std.sys.Fs.exists(bin) catch { _ => false } { bin } else { "hero_proc" }
+    let prog = if std.sys.Fs.exists(bin) ?? false { bin } else { "hero_proc" }
     let out = std.sys.Process.run_status(std.sys.Command {
         args: ["service", "logs", name.clone(), "-n", "$lines"],
         timeout_ns: 30_000_000_000,

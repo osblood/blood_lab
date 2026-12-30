@@ -39,7 +39,7 @@ pub layer BuildApi.Live(paths: lab_core.Paths): BuildApi needs { std.sys.Process
         let lines: std.Vec<BuildLine> = []
         let all_ok = true
         for n in names {
-            let args = flags_of(req.clone())
+            let args = flags_of(req)
             args.push(n.clone())
             let out = std.sys.Process.run_status(std.sys.Command {
                 args,
