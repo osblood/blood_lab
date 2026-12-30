@@ -1,0 +1,84 @@
+/// The words after a command: one strict reader for all of them. An option that is not known is an error and is
+/// never skipped: `pull --help` must not pull, and a typo must not change what a command does.
+namespace lab_core
+
+pub struct UsageError { pub text: str }
+
+pub struct Args {
+    /// What is no option, in order.
+    pub words: Vec<str> = [],
+    /// The options that were given, under their long name, with their value (empty for a switch).
+    pub given: Vec<(str, str)> = [],
+}
+
+/// Reads `args` from `start` on. `switches` and `values` name the options: `--json`, or `-m|--message` for one
+/// that has a short name too; the last is the name it is known by. Also `--name=value`. After `--` all are words.
+pub fn parse_args(args: Vec<str>, start: u64, switches: Vec<str>, values: Vec<str>) -> Args fails { UsageError } {
+    let out = Args {}
+    let i = start
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--" {
+            while i < args.len() { out.words.push(args[i].clone()); i += 1 }
+            break
+        }
+        if !a.starts_with("-") || a == "-" { out.words.push(a); continue }
+        let halves = std.text.splitn(a, "=", 2)
+        let has_value = a.starts_with("--") && halves.len() == 2
+        let name = if has_value { halves[0].clone() } else { a.clone() }
+        let switch = long_name(switches, name)
+        if switch != "" {
+            if has_value { fail UsageError { text: "$name takes no value" } }
+            out.given.push((switch, ""))
+            continue
+        }
+        let key = long_name(values, name)
+        if key == "" { fail UsageError { text: "does not know $name" } }
+        if has_value { out.given.push((key, halves[1].clone())); continue }
+        if i >= args.len() { fail UsageError { text: "$name needs a value" } }
+        out.given.push((key, args[i].clone()))
+        i += 1
+    }
+    out
+}
+
+/// The name that `name` is known by, or empty.
+priv fn long_name(specs: Vec<str>, name: str) -> str {
+    for s in specs {
+        let names = s.split("|")
+        for n in names { if n == name { return names[names.len() - 1].clone() } }
+    }
+    ""
+}
+
+pub fn Args.has(a: Args, name: str) -> bool {
+    for (k, _) in a.given { if k == name { return true } }
+    false
+}
+
+/// The value of an option, the last one when it was given more than once.
+pub fn Args.value(a: Args, name: str) -> Option<str> {
+    let found: Option<str> = .None
+    for (k, v) in a.given { if k == name { found = .Some(v.clone()) } }
+    found
+}
+
+/// All values of an option, in order.
+pub fn Args.all(a: Args, name: str) -> Vec<str> {
+    let found: Vec<str> = []
+    for (k, v) in a.given { if k == name { found.push(v.clone()) } }
+    found
+}
+
+/// The word at `i`, or empty.
+pub fn Args.word(a: Args, i: u64) -> str { if i < a.words.len() { a.words[i].clone() } else { "" } }
+
+/// Help was asked for, before a `--`.
+pub fn wants_help(args: Vec<str>) -> bool {
+    for a in args {
+        if a == "--" { return false }
+        if a == "--help" || a == "-h" { return true }
+    }
+    false
+}

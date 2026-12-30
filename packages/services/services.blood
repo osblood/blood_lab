@@ -113,3 +113,16 @@ pub fn service_logs(paths: lab_core.Paths, name: str, lines: u64) -> str needs {
     }
     out.stdout.clone()
 }
+
+/// Shows the log of a service in this terminal, and with `follow` goes on until the caller stops it.
+pub fn show_logs(paths: lab_core.Paths, name: str, lines: u64, follow: bool) -> u8 needs { std.sys.Process, std.sys.Fs } fails { ServicesError } {
+    let bin = "${paths.bin}/hero_proc"
+    let args: Vec<str> = ["service", "logs", name.clone(), "-n", "$lines"]
+    if follow { args.push("-f") }
+    let c = std.sys.command(if std.sys.Fs.exists(bin) ?? false { bin } else { "hero_proc" })
+    c.args = args
+    c.stdout = .Inherit
+    c.stderr = .Inherit
+    let out = std.sys.Process.run_status(c) catch { std.sys.IoError { kind, .. } => fail ServicesError { text: "cannot run hero_proc logs: $kind" } }
+    match out.status { .Code(n) => n, _ => 1 }
+}

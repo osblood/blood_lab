@@ -58,6 +58,21 @@ pub fn list_branches(dir: str) -> Vec<str> needs { std.sys.Process } fails { Rep
     res
 }
 
+/// Puts the checkout on `branch`, and never on top of work that is not committed: git refuses that itself.
+/// `create`: makes it here, from where it stands, when neither this checkout nor the Forge has it.
+pub fn switch_branch(dir: str, branch: str, create: bool) needs { std.sys.Process } fails { RepoError } {
+    if branch.starts_with("-") { fail RepoError { text: "'$branch' is no branch" } }
+    if run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])? == branch { return () }
+    let _ = run_git(dir, ["fetch", "origin"])?
+    let here = !run_git(dir, ["branch", "--list", branch.clone()])?.is_empty()
+    let there = !run_git(dir, ["branch", "-r", "--list", "origin/$branch"])?.is_empty()
+    let args: Vec<str> = if here { ["checkout", branch.clone(), "--"] }
+        else if there { ["checkout", "-b", branch.clone(), "--track", "origin/$branch"] }
+        else if create { ["checkout", "-b", branch.clone()] }
+        else { fail RepoError { text: "there is no branch '$branch', here or on the Forge; --force makes it" } }
+    let _ = run_git(dir, args)?
+}
+
 /// Safe commit (stage all changes if dirty) without pushing.
 pub fn commit_repo(dir: str, message: str) -> bool needs { std.sys.Process } fails { RepoError } {
     let st = run_git(dir, ["status", "--porcelain"])?

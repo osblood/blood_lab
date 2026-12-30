@@ -11,208 +11,211 @@ priv fn forge_config(paths: lab_core.Paths) -> lab_repo.ForgeConfig needs { std.
     lab_repo.ForgeConfig { base_url: url, token }
 }
 
+/// The folder of `name`: `.`, a path, or a checkout under the code folder.
 priv fn resolve_repo_dir(repos: [lab_repo.LocalRepo], name: str) -> str fails { lab_repo.RepoError } {
-    if name == "." || name.starts_with("/") { return name.clone() }
-    let hit = lab_repo.resolve_unique(repos, name)?
+    if name == "." || name.starts_with("/") || name.starts_with("./") || name.starts_with("../") { return name.clone() }
+    // `org/name` is the checkout `name`.
+    let parts = name.split("/")
+    let hit = lab_repo.resolve_unique(repos, parts[parts.len() - 1])?
     hit.path
 }
 
+/// The switches, the options with a value, and how many words, of each `hlab repo` command.
+priv fn repo_words(sub: str) -> Option<(Vec<str>, Vec<str>, u64)> {
+    let r: (Vec<str>, Vec<str>, u64) = match sub {
+        "list" => (["--json", "--local"], ["--filter"], 1),
+        "status" => (["--json"], [], 1),
+        "path" => ([], [], 1),
+        "coderoot" | "user" => (["--json"], [], 0),
+        "pull" => (["--all", "--no-commit"], [], 1),
+        "commit" => ([], ["-m|--message"], 2),
+        // It only ever pushes the one repo, so the last two are what it does anyway.
+        "push" => (["--all", "--dry-run", "--hotfix", "--force", "--json", "--no-deps", "--no-dependents"], ["-m|--message", "--branch"], 1),
+        "branch" => (["--force", "--json", "--no-commit"], [], 2),
+        "branches" => (["--json"], [], 1),
+        "clone" => ([], [], 1),
+        "find" => (["--json"], ["--search", "--org", "--limit"], 1),
+        "info" => (["--json"], [], 1),
+        "new" => (["--json", "--public", "-p|--private"], ["-d|--description", "--branch"], 1),
+        "delete" => (["--remote", "--local", "--yes"], [], 1),
+        _ => return .None,
+    }
+    .Some(r)
+}
+
 priv fn cmd_repo(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client } {
-    if args.len() < 2 {
-        std.sys.Stdio.eprintln("usage: hlab repo <list|status|path|pull|commit|push|branch|clone|user|find|info|new|delete>")
-        return 2
-    }
+    if args.len() < 2 { return usage("repo", "needs a command") }
+    let sub = args[1].clone()
+    let .Some((switches, values, most)) = repo_words(sub) else { return usage("repo", "does not know `$sub`") }
+    let .Some(a) = read_args("repo $sub", args, 2, switches, values) else { return 2 }
+    if too_many("repo $sub", a, most) { return 2 }
+    let needs_name: Vec<str> = ["path", "clone", "info", "new", "delete"]
+    if needs_name.contains(sub) && a.words.is_empty() { return usage("repo $sub", "of which repo?") }
+    if a.has("--all") && !a.words.is_empty() { return usage("repo $sub", "a NAME, or --all") }
     let p = lab_core.paths()
+    try { repo_command(p, sub, a)? } catch { lab_repo.RepoError { text } => failed("repo $sub", text) }
+}
+
+/// Checkouts whose name has `text` in it; all when it is empty.
+priv fn with_text(repos: [lab_repo.LocalRepo], text: str) -> Vec<lab_repo.LocalRepo> {
+    let some: Vec<lab_repo.LocalRepo> = []
+    for r in repos { if lab_repo.to_lower(r.name).contains(lab_repo.to_lower(text)) { some.push(r.duplicate()) } }
+    some
+}
+
+priv fn repo_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client } fails { lab_repo.RepoError }
+{
     let repos = lab_repo.scan_local_repos(p.code)
-    let sub = args[1]
-    let as_json = args.contains("--json")
-
-    if sub == "list" {
-        if as_json { command_line.say(std.json.encode(repos)); return 0 }
-        for r in repos { command_line.say("${lab_core.pad_right(r.name, 32)}  ${r.path}") }
-        return 0
+    let json = a.has("--json")
+    let target = if a.words.is_empty() { "." } else { a.word(0) }
+    match sub {
+        "list" => {
+            if a.has("--filter") && !a.words.is_empty() { return usage("repo list", "TEXT, or --filter TEXT") }
+            let some = with_text(repos, a.value("--filter") ?? a.word(0))
+            if json { command_line.say(std.json.encode(some)); return 0 }
+            for r in some { command_line.say("${lab_core.pad_right(r.name, 32)}  ${r.path}") }
+        },
+        "status" => {
+            let some: Vec<lab_repo.LocalRepo> = []
+            if a.words.is_empty() { some = repos } else if target.starts_with(".") || target.starts_with("/") {
+                let dir = std.sys.Fs.resolve(target) ?? target.clone()
+                let parts = dir.split("/")
+                some.push(lab_repo.LocalRepo { name: parts[parts.len() - 1].clone(), path: dir.clone() })
+            } else { some.push(lab_repo.resolve_unique(repos, target)?) }
+            let seen: Vec<lab_repo.LocalRepo> = []
+            for r in some { seen.push(lab_repo.inspect_repo(r)) }
+            if json { command_line.say(std.json.encode(seen)); return 0 }
+            for r in seen { command_line.say("${if r.dirty { "*" } else { " " }} ${lab_core.pad_right(r.name, 32)}  ${r.branch}") }
+        },
+        "path" => { let dir = resolve_repo_dir(repos, target)?; command_line.say(std.sys.Fs.resolve(dir) ?? dir.clone()) },
+        "coderoot" => command_line.say(if json { std.json.encode(p.code) } else { p.code.clone() }),
+        "branches" => return show_branches(resolve_repo_dir(repos, target)?, json)?,
+        "branch" => {
+            if a.words.is_empty() { return show_branches(".", json)? }
+            if json { return usage("repo branch", "--json goes with branches") }
+            let dir = resolve_repo_dir(repos, if a.words.len() > 1 { a.word(1) } else { "." })?
+            lab_repo.switch_branch(dir, target, a.has("--force"))?
+            command_line.say("✓ $dir is on $target")
+        },
+        "pull" => {
+            if a.has("--all") { return pull_all(repos) }
+            let known = try resolve_repo_dir(repos, target)
+            if known is .Err(_) && target.contains("/") { return cloned(p, target)? }
+            if known is .Err(_) && lab_build.resolve_blood_app(target) is .Some(app) {
+                // By the name of the app, such as hboard.
+                if (try lab_repo.resolve_unique(repos, app.repo)) is .Ok(hit) { command_line.say(lab_repo.run_git(hit.path, ["pull", "--ff-only"])?); return 0 }
+                return cloned(p, "${app.org}/${app.repo}")?
+            }
+            command_line.say(lab_repo.run_git(resolve_repo_dir(repos, target)?, ["pull", "--ff-only"])?)
+        },
+        "commit" => {
+            if a.has("--message") && a.words.len() > 1 { return usage("repo commit", "MESSAGE, or -m MESSAGE") }
+            let dir = resolve_repo_dir(repos, target)?
+            let did = lab_repo.commit_repo(dir, a.value("--message") ?? a.word(1))?
+            command_line.say(if did { "✓ committed in $dir" } else { "nothing to commit in $dir" })
+        },
+        "push" => {
+            let opts = lab_repo.PushOptions { message: a.value("--message") ?? "", hotfix: a.has("--hotfix"), force: a.has("--force"), branch: a.value("--branch") ?? "" }
+            // The word `all` too, as before.
+            if a.has("--all") || target == "all" {
+                if json { return usage("repo push", "--json goes with one repo") }
+                return push_all(p, opts, a.has("--dry-run"))
+            }
+            let rep = lab_repo.push_repo(resolve_repo_dir(repos, target)?, opts, a.has("--dry-run"))?
+            command_line.say(if json { std.json.encode(rep) } else { "${if a.has("--dry-run") { "[dry-run]" } else { "✓" }} ${rep.summary}" })
+        },
+        "clone" => return cloned(p, target)?,
+        _ => return forge_command(p, sub, a)?,
     }
+    0
+}
 
-    if sub == "status" {
-        let inspected: Vec<lab_repo.LocalRepo> = []
-        for r in repos { inspected.push(lab_repo.inspect_repo(r)) }
-        if as_json { command_line.say(std.json.encode(inspected)); return 0 }
-        for r in inspected {
-            let mark = if r.dirty { "*" } else { " " }
-            command_line.say("$mark ${lab_core.pad_right(r.name, 32)}  ${r.branch}")
-        }
-        return 0
-    }
+priv fn show_branches(dir: str, json: bool) -> u8 needs { std.sys.Process, std.sys.Stdio } fails { lab_repo.RepoError } {
+    let bs = lab_repo.list_branches(dir)?
+    if json { command_line.say(std.json.encode(bs)); return 0 }
+    let here = lab_repo.run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?
+    for b in bs { command_line.say("${if b == here { "*" } else { " " }} $b") }
+    0
+}
 
-    if sub == "path" {
-        if args.len() < 3 { std.sys.Stdio.eprintln("hlab repo path: missing repo name"); return 2 }
-        let hit = lab_repo.resolve_unique(repos, args[2]) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo path: $text"); return 1 }
-        }
-        command_line.say(hit.path)
-        return 0
-    }
-
-    if sub == "branch" {
-        let target = if args.len() >= 3 && !args[2].starts_with("-") { args[2].clone() } else { "." }
-        let dir = resolve_repo_dir(repos, target) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo branch: $text"); return 1 }
-        }
-        let bs = lab_repo.list_branches(dir) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo branch: $text"); return 1 }
-        }
-        if as_json { command_line.say(std.json.encode(bs)); return 0 }
-        for b in bs { command_line.say("  $b") }
-        return 0
-    }
-
-    if sub == "pull" {
-        let target = if args.len() >= 3 && !args[2].starts_with("-") { args[2].clone() } else { "." }
-        let dir = resolve_repo_dir(repos, target) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo pull: $text"); return 1 }
-        }
-        let out = lab_repo.run_git(dir, ["pull", "--ff-only"]) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo pull: $text"); return 1 }
-        }
-        command_line.say(out)
-        return 0
-    }
-
-    if sub == "commit" {
-        let target = "."
-        let msg = ""
-        let i: u64 = 2
-        while i < args.len() {
-            if (args[i] == "-m" || args[i] == "--message") && i + 1 < args.len() { msg = args[i + 1].clone(); i += 2 }
-            else if !args[i].starts_with("-") { target = args[i].clone(); i += 1 }
-            else { i += 1 }
-        }
-        let dir = resolve_repo_dir(repos, target) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo commit: $text"); return 1 }
-        }
-        let did = lab_repo.commit_repo(dir, msg) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo commit: $text"); return 1 }
-        }
-        command_line.say(if did { "✓ committed in $dir" } else { "nothing to commit in $dir" })
-        return 0
-    }
-
-    if sub == "push" {
-        let target = "."
-        let opts = lab_repo.PushOptions {}
-        let dry = false
-        let i: u64 = 2
-        while i < args.len() {
-            let a = args[i]
-            if (a == "-m" || a == "--message") && i + 1 < args.len() { opts.message = args[i + 1].clone(); i += 2 }
-            else if a == "--hotfix" { opts.hotfix = true; i += 1 }
-            else if a == "--dry-run" { dry = true; i += 1 }
-            else if a == "--force" { opts.force = true; i += 1 }
-            else if a == "--branch" && i + 1 < args.len() { opts.branch = args[i + 1].clone(); i += 2 }
-            else if !a.starts_with("-") { target = a.clone(); i += 1 }
-            else { return wrong("hlab repo push does not know $a") }
-        }
-        if target == "all" { return push_all(p, opts, dry) }
-        let dir = resolve_repo_dir(repos, target) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo push: $text"); return 1 }
-        }
-        let rep = lab_repo.push_repo(dir, opts, dry) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo push: $text"); return 1 }
-        }
-        if as_json { command_line.say(std.json.encode(rep)); return 0 }
-        command_line.say("✓ ${rep.summary}")
-        return 0
-    }
-
-    if sub == "clone" {
-        if args.len() < 3 { std.sys.Stdio.eprintln("usage: hlab repo clone <org/repo|url>"); return 2 }
-        let cfg = forge_config(p)
-        let dest = lab_repo.clone_repo(p.code, cfg.base_url, args[2], cfg.token) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo clone: $text"); return 1 }
-        }
-        command_line.say("✓ cloned to $dest")
-        return 0
-    }
-
-    // Forgejo REST commands
+priv fn cloned(p: lab_core.Paths, spec: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } fails { lab_repo.RepoError } {
     let cfg = forge_config(p)
-    if sub == "user" {
-        let u = lab_repo.forge_whoami(cfg) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo user: $text"); return 1 }
-        }
-        if as_json { command_line.say(std.json.encode(u)); return 0 }
-        command_line.say("login: ${u.login}")
-        if !u.full_name.is_empty() { command_line.say("name:  ${u.full_name}") }
-        if !u.email.is_empty() { command_line.say("email: ${u.email}") }
-        return 0
-    }
+    command_line.say("✓ cloned to ${lab_repo.clone_repo(p.code, cfg.base_url, spec, cfg.token)?}")
+    0
+}
 
-    if sub == "find" {
-        if args.len() < 3 { std.sys.Stdio.eprintln("usage: hlab repo find <query> [--limit N]"); return 2 }
-        let limit: u64 = 20
-        for i in 3..args.len() {
-            if args[i] == "--limit" && i + 1 < args.len() { limit = std.num.parse_u64(args[i + 1]) catch { _ => 20 } }
+/// Every checkout; one that cannot be pulled does not stop the others.
+priv fn pull_all(repos: [lab_repo.LocalRepo]) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let bad: Vec<str> = []
+    for r in repos {
+        match (try lab_repo.run_git(r.path, ["pull", "--ff-only"])) {
+            .Ok(text) => {
+                let lines = text.lines()
+                command_line.say("✓ ${lab_core.pad_right(r.name, 32)} ${if lines.is_empty() { "" } else { lines[lines.len() - 1].trim().clone() }}")
+            },
+            .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("✗ ${r.name}: $text"); bad.push(r.name.clone()) },
         }
-        let hits = lab_repo.forge_find(cfg, args[2], limit) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo find: $text"); return 1 }
-        }
-        if as_json { command_line.say(std.json.encode(hits)); return 0 }
-        command_line.say("${hits.len()} repo(s) found on ${cfg.base_url}:")
-        for r in hits {
-            let vis = if r.private { "private" } else { "public" }
-            command_line.say("  ${lab_core.pad_right(r.full_name, 36)}  ${lab_core.pad_right(vis, 8)}  ${r.description}")
-        }
-        return 0
     }
+    if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not pulled: ${std.text.join(bad, ", ")}"); 1 }
+}
 
-    if sub == "info" {
-        if args.len() < 3 { std.sys.Stdio.eprintln("usage: hlab repo info <org/repo>"); return 2 }
-        let r = lab_repo.forge_info(cfg, args[2]) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo info: $text"); return 1 }
-        }
-        if as_json { command_line.say(std.json.encode(r)); return 0 }
-        command_line.say("repo:           ${r.full_name}")
-        command_line.say("default_branch: ${r.default_branch}")
-        command_line.say("private:        ${r.private}")
-        command_line.say("clone_url:      ${r.clone_url}")
-        if !r.description.is_empty() { command_line.say("description:    ${r.description}") }
-        return 0
-    }
-
-    if sub == "new" {
-        if args.len() < 3 { std.sys.Stdio.eprintln("usage: hlab repo new <org/name> [-d DESC] [--public] [--branch development]"); return 2 }
-        let parts = args[2].split("/")
-        let org = if parts.len() == 2 { parts[0].clone() } else { "" }
-        let name = if parts.len() == 2 { parts[1].clone() } else { args[2].clone() }
-        let desc = ""
-        let is_priv = !args.contains("--public")
-        let def_br = "development"
-        let i: u64 = 3
-        while i < args.len() {
-            if (args[i] == "-d" || args[i] == "--description") && i + 1 < args.len() { desc = args[i + 1].clone(); i += 2 }
-            else if args[i] == "--branch" && i + 1 < args.len() { def_br = args[i + 1].clone(); i += 2 }
-            else { i += 1 }
-        }
-        let created = lab_repo.forge_create(cfg, org, name, desc, is_priv, def_br) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo new: $text"); return 1 }
-        }
-        if as_json { command_line.say(std.json.encode(created)); return 0 }
-        command_line.say("✓ created ${created.full_name} (${created.clone_url})")
-        return 0
-    }
-
+/// What the Forge does or knows.
+priv fn forge_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
+    needs { std.sys.Env, std.sys.Net, std.sys.Unix, std.sys.Stdio, http.Client } fails { lab_repo.RepoError }
+{
+    let json = a.has("--json")
+    // Before the Forge is asked anything.
     if sub == "delete" {
-        if args.len() < 3 || !args.contains("--yes") {
-            std.sys.Stdio.eprintln("usage: hlab repo delete <org/repo> --yes")
-            return 2
-        }
-        lab_repo.forge_delete(cfg, args[2]) catch {
-            lab_repo.RepoError { text } => { std.sys.Stdio.eprintln("hlab repo delete: $text"); return 1 }
-        }
-        command_line.say("✓ deleted ${args[2]}")
-        return 0
+        if a.has("--local") { return usage("repo delete", "takes no checkout away: lab repo delete ${a.word(0)} --local") }
+        if !a.has("--remote") || !a.has("--yes") { return usage("repo delete", "removes ${a.word(0)} from the Forge for good: say --remote --yes") }
     }
-
-    std.sys.Stdio.eprintln("unknown repo subcommand: $sub")
-    2
+    if (sub == "delete" || sub == "info") && a.word(0).split("/").len() != 2 { return usage("repo $sub", "needs ORG/NAME") }
+    if a.has("--public") && a.has("--private") { return usage("repo new", "--public or --private") }
+    if a.has("--search") && !a.words.is_empty() { return usage("repo find", "TEXT, or --search TEXT") }
+    let .Some(limit) = number_of(a, "--limit", 20) else { return usage("repo find", "--limit needs a number") }
+    let cfg = forge_config(p)
+    match sub {
+        "user" => {
+            let u = lab_repo.forge_whoami(cfg)?
+            if json { command_line.say(std.json.encode(u)); return 0 }
+            command_line.say("login: ${u.login}")
+            if !u.full_name.is_empty() { command_line.say("name:  ${u.full_name}") }
+            if !u.email.is_empty() { command_line.say("email: ${u.email}") }
+        },
+        "find" => {
+            let text = a.value("--search") ?? a.word(0)
+            let org = a.value("--org") ?? ""
+            if text == "" && org == "" { return usage("repo find", "what? TEXT, or --org ORG") }
+            let hits: Vec<lab_repo.ForgeRepo> = []
+            if org == "" { hits = lab_repo.forge_find(cfg, text, limit)? } else {
+                let t = lab_repo.to_lower(text)
+                for r in lab_repo.forge_org_repos(cfg, org)? {
+                    if a.has("--limit") && hits.len() == limit { break }
+                    if lab_repo.to_lower(r.full_name).contains(t) || lab_repo.to_lower(r.description).contains(t) { hits.push(r.clone()) }
+                }
+            }
+            if json { command_line.say(std.json.encode(hits)); return 0 }
+            command_line.say("${hits.len()} repo(s) found on ${cfg.base_url}:")
+            for r in hits { command_line.say("  ${lab_core.pad_right(r.full_name, 36)}  ${lab_core.pad_right(if r.private { "private" } else { "public" }, 8)}  ${r.description}") }
+        },
+        "info" => {
+            let r = lab_repo.forge_info(cfg, a.word(0))?
+            if json { command_line.say(std.json.encode(r)); return 0 }
+            command_line.say("repo:           ${r.full_name}")
+            command_line.say("default_branch: ${r.default_branch}")
+            command_line.say("private:        ${r.private}")
+            command_line.say("clone_url:      ${r.clone_url}")
+            if !r.description.is_empty() { command_line.say("description:    ${r.description}") }
+        },
+        "new" => {
+            let parts = a.word(0).split("/")
+            if parts.len() > 2 { return usage("repo new", "needs ORG/NAME") }
+            let (org, name) = if parts.len() == 2 { (parts[0].clone(), parts[1].clone()) } else { ("", a.word(0)) }
+            let r = lab_repo.forge_create(cfg, org, name, a.value("--description") ?? "", !a.has("--public"), a.value("--branch") ?? "development")?
+            command_line.say(if json { std.json.encode(r) } else { "✓ created ${r.full_name}, ${if r.private { "private" } else { "public" }} (${r.clone_url})" })
+        },
+        _ => { lab_repo.forge_delete(cfg, a.word(0))?; command_line.say("✓ deleted ${a.word(0)}") },
+    }
+    0
 }

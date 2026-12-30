@@ -3,6 +3,9 @@ namespace lab
 
 priv fn wrong(text: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln(text); 2 }
 
+/// The command was right, and it did not work.
+priv fn failed(cmd: str, text: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln("hlab $cmd: $text"); 1 }
+
 /// Says what was cleaned. True: all went well.
 priv fn cleaned(p: lab_core.Paths, app: lab_build.BloodApp, dry: bool) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
     let r = lab_build.clean_app(p, app, dry)
@@ -12,18 +15,15 @@ priv fn cleaned(p: lab_core.Paths, app: lab_build.BloodApp, dry: bool) -> bool n
 }
 
 priv fn cmd_apps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
-    let usage = "usage: hlab apps list [--json] | names | clean [NAME...] [--dry-run]"
+    let sub = if args.len() > 1 && !args[1].starts_with("-") { args[1].clone() } else { "list" }
+    let switches: Vec<str> = match sub { "list" => ["--json"], "clean" => ["--dry-run"], "names" => [], _ => return usage("apps", "does not know `$sub`") }
+    let .Some(a) = read_args("apps $sub", args, if args.len() > 1 && args[1] == sub { 2 } else { 1 }, switches, []) else { return 2 }
+    if sub == "names" && too_many("apps names", a, 0) { return 2 }
+    let (json, dry) = (a.has("--json"), a.has("--dry-run"))
     let p = lab_core.paths()
-    let sub = if args.len() > 1 { args[1].clone() } else { "list" }
     let picked: Vec<lab_build.BloodApp> = []
-    let (json, dry) = (false, false)
-    for i in 2..args.len() {
-        let a = args[i]
-        if a == "--json" && sub == "list" { json = true }
-        else if a == "--dry-run" && sub == "clean" { dry = true }
-        else if a.starts_with("-") || sub == "names" { return wrong(usage) }
-        else if lab_build.resolve_blood_app(a) is .Some(app) { picked.push(app) }
-        else { return wrong("hlab apps: there is no Blood app `$a`, see: hlab apps list") }
+    for w in a.words {
+        if lab_build.resolve_blood_app(w) is .Some(app) { picked.push(app) } else { return wrong("hlab apps: there is no Blood app `$w`, see: hlab apps list") }
     }
     if picked.is_empty() { picked = lab_build.known_blood_apps() }
     match sub {
@@ -46,49 +46,83 @@ priv fn cmd_apps(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
             }
             0
         },
-        _ => wrong(usage),
+        _ => usage("apps", "does not know `$sub`"),
     }
 }
 
+/// What `hlab build` was asked for, next to the steps of the build itself.
+priv struct BuildAsk { pub steps: lab_build.BuildOptions, pub fast: bool = false, pub dry: bool = false }
+
 /// Builds one repo, and takes away the old names of its app. True: all went well.
-priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, opts: lab_build.BuildOptions) -> bool
+priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask: BuildAsk) -> bool
     needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
 {
+    let opts = ask.steps
+    let name = if app is .Some(a) { a.app.clone() } else { dir.clone() }
+    let at = if app is .Some(a) && dir == "" { "${p.code}/${a.repo}" } else { dir.clone() }
+    let target = lab_build.make_target(opts)
+    if ask.dry {
+        let steps: Vec<str> = []
+        if !(std.sys.Fs.exists(at) ?? false) { steps.push("clone") } else if opts.pull { steps.push("pull") }
+        if opts.run_tests && !opts.check_only { steps.push("make test") }
+        steps.push("make $target")
+        if opts.restart { steps.push(if ask.fast { "kill and start" } else { "restart" }) } else if opts.start { steps.push("start") }
+        command_line.say("$name: would ${std.text.join(steps, ", ")} in $at")
+        return true
+    }
+    // Killed only when the new program is there: a build that fails leaves the old one running.
+    let kills = ask.fast && opts.restart && !opts.check_only
+    if kills { opts.restart = false; opts.install = true }
     try {
-        let at = dir.clone()
         if app is .Some(a) && dir == "" {
-            let (d, prep) = lab_build.ensure_blood_app_repo(p.code, a, opts.pull)?
+            let (_, prep) = lab_build.ensure_blood_app_repo(p.code, a, opts.pull)?
             for l in prep { command_line.say(l) }
-            at = d
+        } else if opts.pull {
+            command_line.say(lab_repo.run_git(at, ["pull", "--ff-only"]) catch { lab_repo.RepoError { text } => fail lab_build.BuildError { text } })
         }
         for l in lab_build.build_repo(at, opts, p.bin, app)? { command_line.say(l) }
-    } catch { lab_build.BuildError { text } => { std.sys.Stdio.eprintln("✗ ${if app is .Some(a) { a.app.clone() } else { dir.clone() }}: $text"); return false } }
-    if app is .Some(a) && opts.install && !opts.check_only { cleaned(p, a, false) } else { true }
+        if kills && app is .Some(a) && a.server != "" {
+            // One that does not run cannot be killed, and is then started.
+            let _ = lab_services.service_action(p, a.server, "kill") catch { lab_services.ServicesError { .. } => "" }
+        }
+    } catch { lab_build.BuildError { text } => { std.sys.Stdio.eprintln("✗ $name: $text"); return false } }
+    if kills && !(app is .Some(a) && a.server == "") {
+        let word = if app is .Some(a) { a.app.clone() } else { std.sys.Stdio.eprintln("✗ $name: --fast is for the Blood apps; installed, not restarted"); return false }
+        if one_service(p, "restart", word, false) != 0 { return false }
+    }
+    if app is .Some(a) && target == "install" { return cleaned(p, a, false) }
+    if target != "check" { command_line.say("✓ built $name in $at/target (--install puts it in ${p.bin})") }
+    true
 }
 
 priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
     let p = lab_core.paths()
-    let targets: Vec<str> = []
-    let opts = lab_build.BuildOptions {}
-    let all = false
-    for i in 1..args.len() {
-        match args[i] {
-            "--check" => { opts.check_only = true; opts.install = false },
-            "--release" => opts.release = true,
-            "--install" => opts.install = true,
-            "--no-install" => opts.install = false,
-            "--restart" => opts.restart = true,
-            "--no-test" => opts.run_tests = false,
-            "--pull" => opts.pull = true,
-            "--no-pull" => opts.pull = false,
-            "--all" | "all" => all = true,
-            "--list" => return cmd_apps(["apps", "list"]),
-            a => { if a.starts_with("-") { return wrong("hlab build does not know $a, see: hlab --help") }; targets.push(a.clone()) },
-        }
+    let .Some(o) = read_args("build", args, 1, [
+        "--check", "--release", "--install", "--no-install", "--start", "--restart", "--fast", "--test", "--no-test",
+        "-u|--pull", "--no-pull", "--force", "--no-farm", "--dry-run", "--all", "--list", "--json",
+    ], []) else { return 2 }
+    if o.has("--json") && !o.has("--list") { return usage("build", "--json goes with --list") }
+    if o.has("--list") { return cmd_apps(if o.has("--json") { ["apps", "list", "--json"] } else { ["apps", "list"] }) }
+    let changes = o.has("--install") || o.has("--start") || o.has("--restart")
+    if o.has("--check") && (changes || o.has("--release")) { return usage("build", "--check builds nothing, so there is nothing to install or start") }
+    if o.has("--no-install") && changes { return usage("build", "--no-install, and also a word that installs") }
+    if o.has("--no-pull") && o.has("--pull") { return usage("build", "--pull and --no-pull") }
+    if o.has("--no-test") && o.has("--test") { return usage("build", "--test and --no-test") }
+    if o.has("--fast") && !o.has("--restart") { return usage("build", "--fast goes with --restart") }
+    let ask = BuildAsk {
+        steps: lab_build.BuildOptions {
+            release: o.has("--release"), install: o.has("--install"), start: o.has("--start"), restart: o.has("--restart"),
+            run_tests: o.has("--test"), check_only: o.has("--check"), pull: o.has("--pull"),
+        },
+        fast: o.has("--fast"), dry: o.has("--dry-run"),
     }
+    let targets: Vec<str> = o.words.clone()
+    // The word `all` too, as before.
+    let all = o.has("--all") || targets == ["all"]
+    if o.has("--all") && !targets.is_empty() { return usage("build", "a NAME, or --all") }
     let bad: Vec<str> = []
     if all {
-        for a in lab_build.known_blood_apps() { if !built(p, "", .Some(a.clone()), opts) { bad.push(a.app.clone()) } }
+        for a in lab_build.known_blood_apps() { if !built(p, "", .Some(a.clone()), ask) { bad.push(a.app.clone()) } }
     } else {
         if targets.is_empty() { targets.push(".") }
         for t in targets {
@@ -97,11 +131,11 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
                 let parts = dir.split("/")
                 // Only the checkout itself is the app: a folder of the same name elsewhere is not.
                 let app = lab_build.resolve_blood_app(parts[parts.len() - 1])
-                built(p, dir.clone(), if app is .Some(a) && a.repo == parts[parts.len() - 1] { app } else { .None }, opts)
-            } else if lab_build.resolve_blood_app(t) is .Some(a) { built(p, "", .Some(a), opts) }
+                built(p, dir.clone(), if app is .Some(a) && a.repo == parts[parts.len() - 1] { app } else { .None }, ask)
+            } else if lab_build.resolve_blood_app(t) is .Some(a) { built(p, "", .Some(a), ask) }
             else {
                 match (try lab_repo.resolve_unique(lab_repo.scan_local_repos(p.code), t)) {
-                    .Ok(hit) => built(p, hit.path, lab_build.resolve_blood_app(hit.name), opts),
+                    .Ok(hit) => built(p, hit.path, lab_build.resolve_blood_app(hit.name), ask),
                     .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("hlab build: $text"); false },
                 }
             }
@@ -111,7 +145,7 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not good: ${std.text.join(bad, ", ")}"); 1 }
 }
 
-/// `hlab repo push all`: every Blood repo with something to push, blood_lib first.
+/// `hlab repo push --all`: every Blood repo with something to push, blood_lib first.
 priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let bad: Vec<str> = []
     for name in lab_build.known_blood_repos() {

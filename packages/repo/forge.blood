@@ -80,6 +80,22 @@ pub fn forge_find(cfg: ForgeConfig, query: str, limit: u64) -> Vec<ForgeRepo> ne
     payload.data
 }
 
+/// Every repository of an organisation (`GET /api/v1/orgs/<org>/repos`).
+pub fn forge_org_repos(cfg: ForgeConfig, org: str) -> Vec<ForgeRepo> needs { http.Client } fails { RepoError } {
+    let all: Vec<ForgeRepo> = []
+    let page: u64 = 1
+    while true {
+        let resp = forge_send(cfg, http.ClientRequest.get(forge_url(cfg, "/orgs/${url_encode_query(org)}/repos?limit=50&page=$page")))?
+        let text = std.text.from_utf8(resp.body) catch { _ => fail RepoError { text: "non-UTF8 Forgejo response" } }
+        let some = std.json.decode<Vec<ForgeRepo>>(text) catch { e => fail RepoError { text: "bad Forgejo JSON: ${e.format()}" } }
+        // Until one is empty: the Forge may give less than was asked for.
+        if some.is_empty() { break }
+        for r in some { all.push(r.clone()) }
+        page += 1
+    }
+    all
+}
+
 /// Fetch repository metadata (`GET /api/v1/repos/<owner>/<name>`).
 pub fn forge_info(cfg: ForgeConfig, owner_repo: str) -> ForgeRepo needs { http.Client } fails { RepoError } {
     let resp = forge_send(cfg, http.ClientRequest.get(forge_url(cfg, "/repos/$owner_repo")))?

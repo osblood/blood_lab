@@ -2,20 +2,30 @@
 namespace lab
 
 priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    if args.len() < 2 {
-        std.sys.Stdio.eprintln("usage: hlab skills <sync|list|check|validate|get|find|show|search-tag|search-tech|search-purpose>")
-        return 2
+    if args.len() < 2 { return usage("skills", "needs a command") }
+    let sub = args[1].clone()
+    let (switches, words): (Vec<str>, u64) = match sub {
+        // It never asks anything, so there is nothing for --yes to answer.
+        "sync" => (["--dry-run", "--check", "--json", "--yes"], 0),
+        "check" => ([], 0),
+        "validate" | "list" => (["--json"], 0),
+        "show" => ([], 1),
+        "get" | "find" | "search-tag" | "search-tech" | "search-purpose" => (["--json"], 1),
+        _ => return usage("skills", "does not know `$sub`"),
     }
+    let .Some(a) = read_args("skills $sub", args, 2, switches, []) else { return 2 }
+    if too_many("skills $sub", a, words) { return 2 }
+    if a.words.len() < words { return usage("skills $sub", "of what?") }
+    if a.has("--check") { sub = "check" }
     let p = lab_core.paths()
     let home = std.sys.Env.var("HOME") ?? "/tmp"
     let roots = lab_skills.active_roots(p.code) catch {
         lab_skills.SkillsError { text } => { std.sys.Stdio.eprintln("hlab skills: $text"); return 1 }
     }
-    let sub = args[1]
-    let as_json = args.contains("--json")
+    let as_json = a.has("--json")
 
     if sub == "sync" {
-        let dry = args.contains("--dry-run")
+        let dry = a.has("--dry-run")
         let hero_head = lab_repo.head_sha("${p.code}/hero_skills")
         let blood_head = lab_repo.head_sha("${p.code}/blood_skills")
         let stamp = lab_skills.combine_stamp(hero_head, if blood_head.is_empty() { .None } else { .Some(blood_head) })
@@ -83,11 +93,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         return 0
     }
 
-    if args.len() < 3 {
-        std.sys.Stdio.eprintln("hlab skills $sub: missing argument")
-        return 2
-    }
-    let arg = args[2]
+    let arg = a.word(0)
 
     if sub == "get" {
         for s in res.skills {
@@ -134,10 +140,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
             let ok = false
             for pr in s.purposes { if lab_repo.to_lower(pr).contains(q) { ok = true } }
             ok
-        } else {
-            std.sys.Stdio.eprintln("unknown skills subcommand: $sub")
-            return 2
-        }
+        } else { false }
         if matched { hits.push(s.summary()) }
     }
     if hits.is_empty() {

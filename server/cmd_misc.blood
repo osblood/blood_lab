@@ -1,17 +1,10 @@
-/// CLI handlers for `hlab init`, `path`, `cd`, `build`, and `agent`.
+/// `hlab init`, `path`, `cd` and `agent`.
 namespace lab
 
 priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
-    let shell = "bash"
-    let i: u64 = 1
-    while i < args.len() {
-        if args[i] == "--shell" && i + 1 < args.len() {
-            shell = args[i + 1].clone()
-            i += 2
-        } else {
-            i += 1
-        }
-    }
+    let .Some(a) = read_args("path", args, 1, [], ["--shell"]) else { return 2 }
+    if too_many("path", a, 0) { return 2 }
+    let shell = a.value("--shell") ?? "bash"
     let text = lab_core.render_path_exports(lab_core.paths(), shell) catch {
         lab_core.CoreError { text } => { std.sys.Stdio.eprintln("hlab path: $text"); return 2 }
     }
@@ -20,21 +13,22 @@ priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
 }
 
 priv fn cmd_cd(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let .Some(a) = read_args("cd", args, 1, [], []) else { return 2 }
+    if too_many("cd", a, 1) { return 2 }
     let p = lab_core.paths()
-    if args.len() < 2 {
-        command_line.say(p.code)
-        return 0
-    }
-    let repos = lab_repo.scan_local_repos(p.code)
-    match lab_repo.best_cd_match(repos, args[1]) {
+    if a.words.is_empty() { command_line.say(p.code); return 0 }
+    match lab_repo.best_cd_match(lab_repo.scan_local_repos(p.code), a.word(0)) {
         .Some(hit) => { command_line.say(hit.path); 0 },
-        .None => { std.sys.Stdio.eprintln("hlab cd: no repo matches '${args[1]}'"); 1 },
+        .None => { std.sys.Stdio.eprintln("hlab cd: no repo matches '${a.word(0)}'"); 1 },
     }
 }
 
 priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    // It never asks anything, so there is nothing for -y to answer.
+    let .Some(a) = read_args("init", args, 1, ["--dry-run", "-y|--yes"], []) else { return 2 }
+    if too_many("init", a, 0) { return 2 }
     let p = lab_core.paths()
-    let dry = args.contains("--dry-run")
+    let dry = a.has("--dry-run")
     command_line.say("hlab init (${if dry { "dry-run" } else { "apply" }}):")
 
     for d in [p.root.clone(), p.code.clone(), p.build.clone(), p.var.clone(), p.sockets.clone(), p.bin.clone(), p.cfg.clone()] {
@@ -69,21 +63,35 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     0
 }
 
-priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let prog = "claude"
+    let dir = ""
     let pass: Vec<str> = []
-    for i in 1..args.len() {
-        let a = args[i]
-        if a == "--claude" { prog = "claude" }
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--" { while i < args.len() { pass.push(args[i].clone()); i += 1 } }
+        else if a == "--claude" { prog = "claude" }
         else if a == "--kimi" { prog = "kimi" }
         else if a == "--agy" { prog = "agy" }
-        else { pass.push(a.clone()) }
+        else if a == "--dir" || a == "--repo" {
+            if i >= args.len() { return usage("agent", "$a needs a value") }
+            let at = args[i].clone()
+            i += 1
+            dir = if a == "--dir" { at } else {
+                resolve_repo_dir(lab_repo.scan_local_repos(lab_core.paths().code), at) catch { lab_repo.RepoError { text } => return failed("agent", text) }
+            }
+        }
+        else { pass.push(a) }
     }
+    if dir != "" && !(std.sys.Fs.exists(dir) ?? false) { return failed("agent", "there is no folder $dir") }
     let out = std.sys.Process.run_status(std.sys.Command {
         args: pass,
+        cwd: dir,
         stdout: .Inherit,
         stderr: .Inherit,
         ..std.sys.command(prog)
-    }) catch { std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("hlab agent: cannot launch $prog ($kind)"); return 1 } }
+    }) catch { std.sys.IoError { kind, .. } => return failed("agent", "cannot launch $prog ($kind)") }
     match out.status { .Code(c) => c, _ => 1 }
 }

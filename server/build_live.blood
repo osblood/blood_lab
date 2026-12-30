@@ -6,11 +6,13 @@ priv fn build_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code:
 
 priv fn flags_of(req: BuildRequest) -> Vec<str> {
     let f: Vec<str> = ["build"]
-    if req.release { f.push("--release") }
     if req.check_only { f.push("--check") }
-    else if req.install { f.push("--install") }
-    if req.restart { f.push("--restart") }
-    if !req.run_tests { f.push("--no-test") }
+    else {
+        if req.release { f.push("--release") }
+        if req.install { f.push("--install") }
+        if req.restart { f.push("--restart") }
+        if req.run_tests { f.push("--test") }
+    }
     if req.pull { f.push("--pull") }
     f
 }

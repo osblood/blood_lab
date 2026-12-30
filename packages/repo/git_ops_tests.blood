@@ -15,3 +15,34 @@ test "protected branch policy blocks direct main push when development exists" {
 test "secrets are seen in what is new or changed" {
     assert secret_files(" M a.blood\n?? .env\n?? x/server.pem\n D old.key\n?? .env.example\n") == [".env", "x/server.pem"]
 }
+
+/// A checkout on development. The Forge has `integration` too. Says as its error what git is asked to check out.
+priv layer Git: std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        let line = std.text.join(cmd.args, " ")
+        if line.contains(" checkout ") { return std.sys.Output { status: .Code(1), stderr: line, stdout: "" } }
+        let text = if line.contains("--abbrev-ref") { "development" }
+            else if line.contains("branch -r --list origin/integration") { "  origin/integration" }
+            else { "" }
+        std.sys.Output { status: .Code(0), stderr: "", stdout: text }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() { () }
+    fn exit(code: u8) { () }
+}
+
+priv fn asked(branch: str, create: bool) -> str needs { std.sys.Process } {
+    match (try switch_branch("/r", branch, create)) { .Ok(_) => "", .Err(RepoError { text }) => text }
+}
+
+test "a branch that the Forge does not have is only made when asked" {
+    provide { std.sys.Host } { provide { Git } {
+        assert asked("development", false) == ""
+        assert asked("integration", false).contains("checkout -b integration --track origin/integration")
+        assert asked("new", false).contains("--force")
+        assert asked("new", true).contains("checkout -b new")
+        assert asked("--orphan", true).contains("is no branch")
+    } }
+}
