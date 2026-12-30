@@ -31,24 +31,34 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 
 ## Command Surface
 
+`hlab` has the words of `lab`, for Blood repos: the same word does the same thing, and each step has to be asked for. `hlab COMMAND --help` says all of a command and never does anything. An option that is not known is an error (exit code 2). What only `lab` has, `hlab` says so.
+
 | Command | What it does |
 | :--- | :--- |
-| `hlab init [--dry-run]` | Verify `$HOME/hero` directories, check `hero_proc` & `hero_router`, and sync skills |
-| `hlab path [--shell bash\|zsh\|sh\|json]` | Emit derived `$HOME/hero` shell exports |
-| `hlab cd [QUERY]` | Best fuzzy local repo match under `$PATH_CODE` |
-| `hlab secrets <status\|list\|get\|set\|delete\|exists\|unlock>` | Manage encrypted Hero secrets directly over `hero_router` `rpc.sock` |
-| `hlab skills <sync\|check\|validate\|list\|get\|show\|find\|search-*>` | Multi-repo skills engine across `hero_skills` + `blood_skills` (Claude + AGY) |
-| `hlab repo <list\|status\|path\|pull\|commit\|push\|branch\|clone\|user\|find\|info\|new\|delete>` | Local git workflow (safe protected-branch policy) + pure-Blood TLS 1.3 Forgejo REST client |
-| `hlab build [NAME...\|all] [--list\|--check\|--release\|--no-install\|--restart\|--no-pull]` | Native Blood build orchestrator (resolves `hnav`, `hoffice`, `hbiz`, `hboard`, `hchat`, etc.) |
-| `hlab apps <list\|names\|clean> [--dry-run]` | The Blood apps here: programs, state of the service, and what is left of old names. `clean` takes that away |
-| `hlab repo push all -m MSG [--dry-run]` | Push every Blood repo that has something to push, `blood_lib` first. It stops at conflicts, secrets, or new commits on the Forge |
-| `hlab service <list\|status\|start\|stop\|restart\|kill\|logs>` | Supervise Hero services over `hero_proc`; by the name of the program, such as `hboard` |
-| `hlab proc <alive\|status\|list>` | Inspect `hero_proc` supervisor health and counts |
-| `hlab keep <list\|set\|clear>` | Pin service commits in `$PATH_VAR/lab/keeps.toml` |
-| `hlab tools infocheck [NAME\|.] [--json]` | Audit Hero / Blood repository contracts (`hero_repo.toml`, `workspace.blood`, `services/`) |
-| `hlab agent [--claude\|--kimi\|--agy] [ARGS...]` | Thin launcher for AI coding CLIs |
-| `hlab --server` / `--start` / `--status` / `--meta` | Standard Hero one-binary RPC daemon (`system`, `skills`, `repo`, `services` domains) |
+| `hlab build [NAME...\|--all] [--install\|--start\|--restart [--fast]] [-u\|--pull] [--test] [--release] [--check] [--dry-run]` | Build Blood repos (`hnav`, `hboard`, a repo name, or `.`). Alone it only builds in `target/` |
+| `hlab service NAME[,NAME] <status\|start\|stop\|restart\|kill\|logs>` | One service of `hero_proc`; also `--VERB` and `VERB NAME`. `logs` takes `--lines N` and `--follow` |
+| `hlab services [--running\|--failed] [--json]` | All services |
+| `hlab repo <list\|status\|path\|coderoot\|pull\|commit\|push\|branch\|branches\|clone\|find\|info\|user\|new\|delete>` | Checkouts and the Forge. `branch BRANCH [NAME]` goes to a branch, `push --all` pushes every Blood repo, `blood_lib` first |
+| `hlab secrets <status\|list\|get\|show\|set\|delete\|exists\|unlock>` | The encrypted secrets of `hero_router` |
+| `hlab skills <sync\|check\|validate\|list\|get\|show\|find\|search-*>` | Skills of `hero_skills` and `blood_skills` |
+| `hlab keep <list\|set\|clear>` | What `lab` must not update by itself: `$PATH_VAR/lab/keeps.toml`, the same file and format as `lab keep` |
+| `hlab proc <alive\|status\|list>` | Does `hero_proc` answer, and what does it keep |
+| `hlab tools infocheck [NAME\|PATH] [--json]` | Is the repo declared as it should be |
+| `hlab agent [--claude\|--kimi\|--agy] [--repo NAME\|--dir DIR] [ARGS...]` | Start an AI coding CLI |
+| `hlab init [--dry-run]`, `hlab path`, `hlab cd [QUERY]` | Set up this machine, exports for the shell, find a checkout |
+| `hlab apps <list\|names\|clean> [--dry-run]` | The Blood apps here, and what is left of old names |
+| `hlab --server` / `--start` / `--status` / `--meta` | The standard commands of a Hero program |
 | `hlab_ui` | Open the native PoraUI window (never starts the server) |
+
+On purpose not as in `lab`:
+
+| `hlab` | `lab` | Why |
+| :--- | :--- | :--- |
+| `build --check` checks types, lint and tests | a dry run | `--dry-run` is the dry run |
+| `service NAME` shows the status | installs and starts it | looking changes nothing |
+| `repo new` makes a private repo | visible, unless `-p` | public is asked for with `--public` |
+| `repo pull` is fast-forward only | commits local work and merges | nothing is committed unasked |
+| `agent` starts `claude` | `kimi` for one instruction | say `--kimi` |
 
 ## Specification Ebook
 

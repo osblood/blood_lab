@@ -14,6 +14,15 @@ test "detect_kind distinguishes Blood, Rust, and unknown dirs" {
     }
 }
 
+test "a build alone installs nothing, and what starts a program installs it first" {
+    assert lab_build.make_target(lab_build.BuildOptions {}) == "build"
+    assert lab_build.make_target(lab_build.BuildOptions { release: true }) == "release"
+    assert lab_build.make_target(lab_build.BuildOptions { install: true }) == "install"
+    assert lab_build.make_target(lab_build.BuildOptions { restart: true, release: true }) == "install"
+    assert lab_build.make_target(lab_build.BuildOptions { start: true }) == "install"
+    assert lab_build.make_target(lab_build.BuildOptions { check_only: true, install: true }) == "check"
+}
+
 test "resolve_blood_app resolves short names, aliases, and repo names" {
     assert lab_build.known_blood_apps().len() == 13
 

@@ -6,15 +6,29 @@ pub enum RepoKind { Blood, Rust, Unknown }
 
 pub struct BuildError { pub text: str }
 
+/// The same words as `lab build`, and each step has to be asked for: a build alone changes nothing but `target/`.
 pub struct BuildOptions {
+    /// Optimized. What is installed always is.
     pub release: bool = false,
-    /// Install built binaries to `~/hero/bin/<h*>` by default (disable with `--no-install`).
-    pub install: bool = true,
+    /// Put the programs in `~/hero/bin`.
+    pub install: bool = false,
+    /// Start the service when it does not run. Installs first.
+    pub start: bool = false,
+    /// Stop the service and start the new program. Installs first.
     pub restart: bool = false,
-    pub run_tests: bool = true,
+    pub run_tests: bool = false,
+    /// `make check`: types, lint and tests. Nothing is built.
     pub check_only: bool = false,
-    /// Update existing local repo before building by default (disable with `--no-pull`).
-    pub pull: bool = true,
+    /// Update the checkout first.
+    pub pull: bool = false,
+}
+
+/// What `make` is asked for.
+pub fn make_target(opts: BuildOptions) -> str {
+    if opts.check_only { "check" }
+    else if opts.install || opts.start || opts.restart { "install" }
+    else if opts.release { "release" }
+    else { "build" }
 }
 
 /// Detect whether `dir` is a Blood repo, a Rust repo, or unknown.
@@ -108,23 +122,27 @@ priv fn makefile_has_target(dir: str, target: str) -> bool needs { std.sys.Fs } 
 pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodApp>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { BuildError } {
     let log: Vec<str> = []
     match detect_kind(dir) {
-        .Rust => fail BuildError { text: "$dir is a Rust repo (Cargo.toml): hlab build is Blood-native; use `lab build` or the build farm" },
+        .Rust => fail BuildError { text: "$dir is a Rust repo: hlab builds Blood repos. Use: lab build" },
         .Unknown => fail BuildError { text: "$dir has no workspace.blood or package.blood" },
         .Blood => (),
     }
+    let target = make_target(opts)
+    let starts = opts.start || opts.restart
     if std.sys.Fs.exists("$dir/Makefile") catch { _ => false } {
-        let installs = opts.install && !opts.check_only && app is .Some(_)
-        let target = if opts.check_only { "check" }
-            else if installs { "install" }
-            else if (opts.release || opts.install) && makefile_has_target(dir, "release") { "release" }
-            else { "build" }
-        let before: Vec<u64> = []
-        if installs && app is .Some(a) {
-            if !makefile_has_target(dir, "install") { fail BuildError { text: "$dir has no `make install`" } }
-            for b in a.binaries { before.push(inode_of("$bin_dir/$b")) }
+        let installs = target == "install"
+        if !makefile_has_target(dir, target) {
+            if target != "release" { fail BuildError { text: "$dir has no `make $target`" } }
+            target = "build"
         }
+        // Tests first: what fails them is not installed. `check` has them already.
+        if opts.run_tests && !opts.check_only {
+            log.push("→ make test (in $dir)")
+            let _ = run_step(dir.clone(), "make", ["--no-print-directory", "test"])?
+        }
+        let before: Vec<u64> = []
+        if installs && app is .Some(a) { for b in a.binaries { before.push(inode_of("$bin_dir/$b")) } }
         log.push("→ make $target (in $dir)")
-        let out = run_step(dir.clone(), "env", ["PATH_BIN=$bin_dir", "make", "--no-print-directory", target])?
+        let out = run_step(dir.clone(), "env", ["PATH_BIN=$bin_dir", "make", "--no-print-directory", target.clone()])?
         if !out.trim().is_empty() { log.push(out.trim().clone()) }
         if installs && app is .Some(a) {
             for i in 0..a.binaries.len() {
@@ -135,15 +153,18 @@ pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodA
                 log.push("✓ installed $path")
             }
         }
-        if opts.restart && !opts.check_only {
-            if app is .Some(a) && a.server != "" {
-                log.push(run_step(dir.clone(), "$bin_dir/${a.server}", ["--restart"])?.trim().clone())
-            } else if app is .None && makefile_has_target(dir, "restart") {
-                log.push(run_step(dir.clone(), "make", ["--no-print-directory", "restart"])?.trim().clone())
-            }
+        if starts && !opts.check_only {
+            let word = if opts.restart { "restart" } else { "start" }
+            if app is .Some(a) {
+                if a.server == "" { log.push("${a.app} has no server: nothing to $word") }
+                else { log.push(run_step(dir.clone(), "$bin_dir/${a.server}", ["--$word"])?.trim().clone()) }
+            } else if makefile_has_target(dir, word) {
+                log.push(run_step(dir.clone(), "make", ["--no-print-directory", word])?.trim().clone())
+            } else { fail BuildError { text: "$dir has no `make $word`" } }
         }
         return log
     }
+    if target == "install" { fail BuildError { text: "$dir has no Makefile, so nothing says how to install it" } }
     let b = blood_bin()
     log.push("→ blood --all-errors check (in $dir)")
     let _ = run_step(dir.clone(), b.clone(), ["--all-errors", "check"])?

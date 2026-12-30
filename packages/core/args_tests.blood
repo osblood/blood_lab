@@ -1,0 +1,28 @@
+namespace lab_core.args_tests
+
+priv fn read(args: Vec<str>) -> lab_core.Args fails { lab_core.UsageError } {
+    lab_core.parse_args(args, 1, ["--json", "-f|--follow"], ["-m|--message", "--repo"])?
+}
+
+test "options stand anywhere, by their short or long name, with a space or =" {
+    let a = read(["push", "-m", "why", "hero", "--json", "--repo=a", "--repo", "b", "-f"])?
+    assert a.words == ["hero"] && a.word(0) == "hero" && a.word(1) == ""
+    assert a.value("--message") == .Some("why") && a.has("--json") && a.has("--follow")
+    assert a.all("--repo") == ["a", "b"]
+    assert read(["push", "--message=a=b"])?.value("--message") == .Some("a=b")
+}
+
+test "what is not known is an error, never skipped" {
+    assert (try read(["pull", "--halp"])) is .Err(_)
+    assert (try read(["pull", "--json=1"])) is .Err(_)
+    assert (try read(["push", "-m"])) is .Err(_)
+}
+
+test "- is a word, and after -- everything is" {
+    assert read(["set", "K", "-", "--", "--json"])?.words == ["K", "-", "--json"]
+}
+
+test "help is seen everywhere but after --" {
+    assert lab_core.wants_help(["pull", "x", "--help"]) && lab_core.wants_help(["-h"])
+    assert !lab_core.wants_help(["agent", "--", "--help"])
+}

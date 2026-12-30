@@ -6,21 +6,20 @@ pub const VERSION: str = "0.1.0"
 priv const ABOUT: str = "The Hero workstation tool in Blood"
 
 priv const OWN: str = "
-  init [--dry-run]                         verify dirs, hero_proc, hero_router, and sync skills
-  path [--shell bash|zsh|sh|json]          derived $$HOME/hero shell exports
-  cd [QUERY]                               best local repo match under $$PATH_CODE
-  secrets status | list [PAT] | get K | show K | set K [V|-] | delete K | exists K | unlock
-  skills sync [--dry-run] | list | check | validate | get N | show N | find Q | search-* Q
-  repo list | status | path N | pull [N|all] | commit [N] -m M | push [N|all] [-m M] [--dry-run] | branch | clone | user | find | info | new | delete
-  build [NAME...|all] [--list] [--check] [--release] [--no-install] [--no-pull] [--restart] [--no-test]
-  apps list [--json] | names | clean [NAME...] [--dry-run]
-                                           the Blood apps here; clean takes old programs and old names in hero_proc away
-  service list | status [N] | start N | stop N | restart N | kill N | logs N [-n L] [-f]
-  proc alive | status | list
-  keep list | set REPO COMMIT [--note TEXT] | clear REPO
-  tools infocheck [NAME|.] [--json]
-  agent [--claude|--kimi|--agy] [ARGS...]
-  help CMD                                 more about one of these; the same as CMD --help
+  The same words as `lab`, for Blood repos. Of each command: hlab COMMAND --help
+
+  build [NAME...|--all]    build Blood repos; --install, --restart, --pull, --test, --check
+  service NAME VERB        status, start, stop, restart, kill, logs; `services` lists all
+  repo COMMAND             list, status, path, pull, commit, push, branch, clone, find, info, new, delete
+  secrets COMMAND          status, list, get, show, set, delete, exists, unlock
+  skills COMMAND           sync, check, validate, list, get, show, find, search-*
+  keep COMMAND             list, set, clear: what lab must not update by itself
+  proc COMMAND             alive, status, list
+  tools infocheck [NAME]   is the repo declared as it should be?
+  agent [ARGS...]          start claude, kimi or agy
+  init | path | cd         set up this machine | exports for the shell | find a checkout
+  apps COMMAND             list, names, clean: the Blood apps here
+  help [COMMAND]
 "
 
 priv fn about(carried: rpcbin.Carried) -> command_line.About {
@@ -72,35 +71,38 @@ priv fn serve(about: command_line.About) -> u8
 }
 
 /// The program's work with its arguments. `bin/` is the root: it grants the machine and the layers.
-pub fn run(args: Vec<str>) -> u8 needs { lab.Inside, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
+pub fn run(given: Vec<str>) -> u8 needs { lab.Inside, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
 
         let about = about(carried())
+        let args = given.clone()
+        // The words of lab for the log of its server.
+        if !args.is_empty() && args[0] == "--logs" {
+            args = [if a == "--lines" { "-n" } else if a == "--follow" { "-f" } else { a.clone() } for a in args]
+        }
+        if args.is_empty() || args == ["help"] { args = ["--help"] }
         if command_line.standard(about, args) is .Some(code) { return code }
         if args == ["--server"] { return provide { std.sys.Signals.Live } { serve(about) } }
-        if args.is_empty() { return 0 }
         let cmd = args[0]
-        if cmd == "help" {
-            if args.len() == 1 { return command_line.standard(about, ["--help"]) ?? 0 }
-            if help_of(args[1]) is .Some(text) { command_line.say(text); return 0 }
-            return stopped_by("help", Failed { text: "there is no command '${args[1]}'" })
-        }
-        // Before anything runs: asking for help must never do the thing.
-        if asks_help(args) && help_of(cmd) is .Some(text) { command_line.say(text); return 0 }
+        // Git asks this for the Forge login: it is no command for people, so no help and no usage come first.
         if cmd == "git-credential" { return cmd_git_credential(args) }
-        if cmd == "init" { return cmd_init(args) }
-        if cmd == "path" { return cmd_path(args) }
-        if cmd == "cd" { return cmd_cd(args) }
-        if cmd == "secrets" { return cmd_secrets(args) }
-        if cmd == "skills" { return cmd_skills(args) }
-        if cmd == "repo" { return cmd_repo(args) }
-        if cmd == "build" { return cmd_build(args) }
-        if cmd == "apps" { return cmd_apps(args) }
-        if cmd == "service" || cmd == "services" { return cmd_service(args) }
-        if cmd == "proc" { return cmd_proc(args) }
-        if cmd == "keep" { return cmd_keep(args) }
-        if cmd == "tools" { return cmd_tools(args) }
-        if cmd == "agent" { return cmd_agent(args) }
-        std.sys.Stdio.eprintln("hlab does not know '$cmd', see: hlab --help")
-        2
-
+        if cmd == "help" { return show_help(args[1]) }
+        if help_of(cmd) is .None { return no_command(cmd) }
+        // Before anything is done: asking for help must never do the thing.
+        if lab_core.wants_help(args) || (args.len() == 2 && args[1] == "help" && cmd != "agent" && cmd != "cd" && cmd != "build") { return show_help(cmd) }
+        match cmd {
+            "init" => cmd_init(args),
+            "path" => cmd_path(args),
+            "cd" => cmd_cd(args),
+            "secrets" => cmd_secrets(args),
+            "skills" => cmd_skills(args),
+            "repo" => cmd_repo(args),
+            "build" => cmd_build(args),
+            "apps" => cmd_apps(args),
+            "service" => cmd_service(args),
+            "services" => cmd_services(args, 1),
+            "proc" => cmd_proc(args),
+            "keep" => cmd_keep(args),
+            "tools" => cmd_tools(args),
+            _ => cmd_agent(args),
+        }
 }

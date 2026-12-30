@@ -1,84 +1,142 @@
-/// The help of each command. `hlab CMD --help` only shows it: it never runs the command.
+/// The help of each command: `hlab help CMD` and `hlab CMD --help`. The words are those of `lab`; what is
+/// different is said here.
 namespace lab
 
-/// Nothing when there is no such command.
+/// Commands of `lab` that are not here, so that who types one is told where it is.
+priv const ONLY_LAB: str = "bf blueprint builder check do flow install kimi registry release rust-builder self status test tui update user"
+
 priv fn help_of(cmd: str) -> Option<str> {
-    let text = match cmd {
-        "init" => "hlab init [--dry-run]
-  Makes the folders in ~/hero, looks whether hero_proc and hero_router answer, installs the skills
-  (as hlab skills sync), and takes old names of the Blood apps away (as hlab apps clean).
-  --dry-run   only say what it would do",
-        "path" => "hlab path [--shell bash|zsh|sh|json]
-  The Hero paths, to use as: eval \"$$(hlab path)\"",
-        "cd" => "hlab cd [TEXT]
-  The folder of the repo here that fits TEXT best: the same name, then the begin of it, then a part.
-  Without TEXT: the folder with all repos. A program cannot change your folder: cd \"$$(hlab cd TEXT)\"",
-        "secrets" => "hlab secrets status [--json]
-             list [PATTERN] [--filter TEXT] [--json]   names only; PATTERN such as '*_TOKEN'
-             get KEY                                   the value and nothing else, for $$(...)
-             show KEY [--json]                         all but the value
-             set KEY [VALUE|-] [-d|--description TEXT]  without VALUE, or with -, it reads it from stdin
-             delete KEY | exists KEY | unlock
-  hero_router keeps them. FORGE_KEY in the environment goes before the stored FORGE_TOKEN.",
-        "skills" => "hlab skills sync [--dry-run] [--json]   hero_skills and blood_skills, as they are here, for Claude, Kimi and AGY.
-                                        It pulls nothing: hlab repo pull hero_skills
-            check | validate [--json] | list [--json]
-            get NAME [--json]           what is known of it
-            show NAME                   its text
-            find TEXT | search-tag TAG | search-tech NAME | search-purpose TEXT   [--json]",
-        "repo" => "hlab repo list [TEXT] [--json]           the repos here
-          status [TEXT] [--json]         their branch; * has changes
-          path NAME
-          pull [NAME|all] [--all]        fast-forward only: it never merges and never loses work. One that is not here is cloned
-          commit [NAME] [MESSAGE] [-m MESSAGE]
-          push [NAME|all] [--all] [-m MESSAGE] [--dry-run] [--hotfix] [--force] [--branch NAME] [--json]
-                                         commit, push, and look whether it arrived. --hotfix or --force: also to main.
-                                         all: every Blood repo, blood_lib first
-          branch [NAME] [--json]         the branches here
-          clone ORG/REPO|URL
-          user | find TEXT [--limit N] | info [ORG/]REPO   [--json]   asks the Forge
-          new [ORG/]NAME [-d TEXT] [--public] [--branch development]
-          delete ORG/REPO --yes          on the Forge, for good; what is here stays
-  Without NAME: the repo you are in.",
-        "build" => "hlab build [NAME...|all] [options]
-  Builds Blood apps and installs them. Without NAME: the repo you are in. Rust repos: lab build.
-  --list         the apps
-  --check        check and test, build and install nothing
-  --release      optimized (what is installed always is)
-  --no-install   leave ~/hero/bin as it is
-  --no-pull      build what is here, get nothing new
-  --no-test      only for a repo without a Makefile
-  --restart      restart its service afterwards
-  A repo that is kept (hlab keep) is not installed.",
-        "apps" => "hlab apps list [NAME...] [--json] | names | clean [NAME...] [--dry-run]
-  The Blood apps here. clean takes old programs and old names in hero_proc away.",
-        "service" | "services" => "hlab service list [--json]
-             status [NAME] [--json]      exit code 3 when it does not run
-             start|stop|restart|kill NAME
-             logs NAME [-n|--lines N] [-f|--follow]
-  Also NAME first, as with lab: hlab service NAME --restart, or: hlab service NAME restart",
-        "proc" => "hlab proc alive | status [--json] | list [--json]
-  Does hero_proc answer, and what does it run? Exit code 3 when it does not answer. To start it: lab proc start",
-        "keep" => "hlab keep list [--json] | set REPO COMMIT [--note TEXT] | clear REPO
-  A repo that is kept is not updated, by hlab and by lab. COMMIT: 12 or more letters of it, or build-<12 of them>.
-  For a Blood app the name of its program is good too.",
-        "tools" => "hlab tools infocheck [NAME|.] [--json]
-  Is hero_repo.toml there and good, and has each service in services/ its service.otoml?",
-        "agent" => "hlab agent [--claude|--kimi|--agy] [ARGS...]
-  Starts Claude (when you name none), Kimi or AGY here, with ARGS. Their own help: hlab agent --claude --help",
-        _ => return .None,
+    match cmd {
+        "init" => .Some("hlab init [--dry-run] [-y]
+  Makes the folders of Hero, looks whether hero_proc and hero_router answer, installs the skills, and takes old
+  program names away. Settings, tokens and hero_proc itself: lab init.
+  --dry-run            only say what would be done"),
+        "path" => .Some("hlab path [--shell bash|zsh|sh|json]
+  The folders of Hero as exports: eval \"$$(hlab path)\""),
+        "cd" => .Some("hlab cd [QUERY]
+  Prints the checkout under $$PATH_CODE that fits best, or $$PATH_CODE itself."),
+        "secrets" => .Some("hlab secrets COMMAND
+  status [--json]                     does hero_router answer, how many are there
+  list [TEXT | --filter TEXT] [--json]   names, never values
+  get KEY                             the value and nothing else
+  show KEY [--json]                   all but the value
+  set KEY [VALUE | -] [--description TEXT]
+                                      without VALUE, or with -, it is read from stdin
+  delete KEY
+  exists KEY                          true or false, and exit code 0 or 1
+  unlock                              a one-time code for the browser
+  Also in lab: share, keep, export, import, rotate, revoke, refs, audit."),
+        "skills" => .Some("hlab skills COMMAND
+  sync [--dry-run | --check] [--json] install the skills of the checkouts as they are here; lab skills sync also pulls
+  check                               look at them, install nothing
+  validate [--json]                   every problem of every skill
+  list [--json]
+  get NAME [--json] | show NAME       what is known of it | its full text
+  find TEXT | search-tag TAG | search-tech TECH | search-purpose TEXT   [--json]
+  Also in lab: edit, fix, tag-set."),
+        "repo" => .Some("hlab repo COMMAND        NAME: a checkout under $$PATH_CODE, a path, or . (the usual one)
+  list [TEXT | --filter TEXT] [--json]   checkouts here (on the Forge: find)
+  status [NAME] [--json]              branch, and * when something is not committed
+  path NAME | coderoot
+  pull [NAME | --all]                 fast-forward only: local work is never committed or lost. ORG/NAME that is
+                                      not here is cloned
+  commit [NAME] [MESSAGE] [-m MESSAGE]
+  push [NAME | --all] [-m MESSAGE] [--dry-run] [--hotfix] [--force] [--branch NAME] [--json]
+                                      commit all and push. --all: every Blood repo, blood_lib first
+  branch BRANCH [NAME] [--force]      go to BRANCH. --force: make it here when the Forge has none
+  branch | branches [NAME] [--json]   which there are
+  clone ORG/NAME | URL
+  find [TEXT] [--search TEXT] [--org ORG] [--limit N] [--json]   on the Forge
+  info ORG/NAME [--json] | user [--json]
+  new ORG/NAME [--public | -p] [-d TEXT] [--branch NAME] [--json]
+                                      private, unless --public (lab: the other way round)
+  delete ORG/NAME --remote --yes      on the Forge; it cannot be undone
+  Also in lab: merge, copy, rename, worktree, and delete --local."),
+        "build" => .Some("hlab build [NAME... | --all] [OPTIONS]        without a NAME: the repo you are in
+  Builds Blood repos, always on this machine. Rust repos: lab build.
+  Alone it builds in target/ and changes nothing else:
+  --install            also put the programs in ~/hero/bin
+  --start              install, and start the service when it does not run
+  --restart            install, and restart the service
+  --fast               with --restart: kill it, do not wait until it ends well
+  -u, --pull           update the checkout first
+  --test               run the tests first; when they fail nothing is installed
+  --release            optimized (what is installed always is)
+  --check              types, lint and tests (make check), no build. In lab this is a dry run
+  --dry-run            only say what would be done
+  --list               the Blood apps there are
+  --force, --no-farm, --no-install, --no-pull, --no-test are taken too: it is always so, or usual"),
+        "apps" => .Some("hlab apps COMMAND
+  list [NAME...] [--json]             the Blood apps: what is installed, what runs
+  names
+  clean [NAME...] [--dry-run]         take old programs, and old names in hero_proc, away"),
+        "service" | "services" => .Some("hlab service NAME[,NAME...] VERB        also --VERB, and VERB NAME
+  Any service of hero_proc, and the Blood apps by any of their names.
+  status [--json]      the usual one: 0 it runs, 3 it does not (lab without a verb starts it)
+  start | stop | restart | kill
+  logs [-n|--lines N] [-f|--follow]   the last 200 lines
+
+hlab services [list] [--running | --failed] [--json]        all of them
+  Also in lab: install, update, core and other groups, services stop, clean and reset."),
+        "proc" => .Some("hlab proc COMMAND
+  alive                does hero_proc answer? 0 yes, 3 no
+  status [--json]      the same, and how many services run
+  list [--json]        the services it keeps
+  Also in lab: start, stop, clean."),
+        "keep" => .Some("hlab keep COMMAND        what lab must not update by itself: one list, for lab and hlab
+  list [--json]
+  set REPO TAG [--note TEXT]          add one. TAG: build-<12 hex>, or a commit
+  set --repo REPO --tag TAG ...       these and no others, as lab does
+  clear REPO"),
+        "tools" => .Some("hlab tools infocheck [NAME | PATH | .] [--json]
+  Is the repo declared as it should be? Also in lab: deploycheck, identity, schemadoc, intent."),
+        "agent" => .Some("hlab agent [--claude | --kimi | --agy] [--repo NAME | --dir DIR] [ARGS...]
+  Starts it (claude, when nothing is said) in this terminal. All other words go to it as they are; after -- also
+  those that hlab knows: hlab agent --kimi -- --help"),
+        _ => .None,
     }
-    .Some(text.clone())
 }
 
-/// Does this ask for help? For `agent` only the first word: the others are for the agent.
-priv fn asks_help(args: Vec<str>) -> bool {
-    if args.len() < 2 { return false }
-    if args[1] == "--help" || args[1] == "-h" || args[1] == "help" { return true }
-    if args[0] == "agent" { return false }
-    for a in args {
-        if a == "--" { return false }
-        if a == "--help" || a == "-h" { return true }
+/// `hlab help [CMD]`. Without a command: nothing, and the caller shows all.
+priv fn show_help(cmd: str) -> u8 needs { std.sys.Stdio } {
+    match help_of(cmd) {
+        .Some(text) => { command_line.say(text); 0 },
+        .None => no_command(cmd),
     }
-    false
+}
+
+priv fn no_command(cmd: str) -> u8 needs { std.sys.Stdio } {
+    let words = std.text.split_whitespace(ONLY_LAB)
+    std.sys.Stdio.eprintln(
+        if cmd == "self" || cmd == "update" { "hlab has no `$cmd`. It is built from its repo: hlab build hlab --pull --install" }
+        else if words.contains(cmd) { "hlab has no `$cmd`: it is in lab, see: lab $cmd --help" }
+        else { "hlab does not know `$cmd`, see: hlab --help" })
+    2
+}
+
+/// Reads the options of `hlab CMD ...`; what is wrong is said, and then there is nothing.
+priv fn read_args(cmd: str, args: Vec<str>, start: u64, switches: Vec<str>, values: Vec<str>) -> Option<lab_core.Args> needs { std.sys.Stdio } {
+    match (try lab_core.parse_args(args, start, switches, values)) {
+        .Ok(a) => .Some(a),
+        .Err(lab_core.UsageError { text }) => { let _ = usage(cmd, text); .None },
+    }
+}
+
+/// `text`, and where to look. Always 2.
+priv fn usage(cmd: str, text: str) -> u8 needs { std.sys.Stdio } {
+    let first = std.text.split_whitespace(cmd)[0].clone()
+    wrong("hlab $cmd: $text${if text.ends_with("?") { "" } else { "." }} See: hlab $first --help")
+}
+
+/// Refuses words that nothing is done with. True: there are too many.
+priv fn too_many(cmd: str, a: lab_core.Args, most: u64) -> bool needs { std.sys.Stdio } {
+    if a.words.len() <= most { return false }
+    let _ = usage(cmd, "does not know what to do with `${a.words[most]}`")
+    true
+}
+
+priv fn number_of(a: lab_core.Args, name: str, usual: u64) -> Option<u64> {
+    let .Some(v) = a.value(name) else { return .Some(usual) }
+    let n: Option<u64> = try std.num.parse_u64(v)
+    n
 }

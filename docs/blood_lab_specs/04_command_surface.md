@@ -2,6 +2,8 @@
 
 `blood_lab` cuts Rust `hero_lab`'s 34 top-level commands down to a clean, predictable surface of **14 top-level commands** (plus standard one-binary daemon/UI flags). Every read/list/check command supports `--json`, and every command follows consistent exit codes (`0` = ok, `1` = error/failed check, `2` = usage error, `3` = stopped/absent for `--status`).
 
+> What is there today, and where it differs from `lab` on purpose: *Command Surface* in the README, and `hlab COMMAND --help`. This page is the plan.
+
 ## Top-Level Commands
 
 | Command | Summary | Replaces in Rust `hero_lab` |
