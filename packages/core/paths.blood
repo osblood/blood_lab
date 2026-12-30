@@ -42,6 +42,21 @@ pub fn hero_bin(name: str) -> str needs { std.sys.Env } {
 
 pub struct CoreError { pub text: str }
 
+/// Options for `git` that let it log in to the Forge: git asks `hlab git-credential`, which takes the token from
+/// hero_router. So the token is never in the arguments of a program, in a URL, or on disk.
+pub fn git_login() -> Vec<str> needs { std.sys.Process } {
+    let me = std.sys.Process.self_path() catch { std.sys.IoError { .. } => return [] }
+    ["-c", "credential.helper=!'${me.replace("'", "'\\''")}' git-credential"]
+}
+
+/// The host of a URL such as `https://forge.ourworld.tf/x`, with its port.
+pub fn host_of(url: str) -> str {
+    let rest = if url.contains("://") { url.split("://")[1].clone() } else { url.clone() }
+    let host = rest.split("/")[0].clone()
+    let parts = host.split("@")
+    parts[parts.len() - 1].clone()
+}
+
 /// Render `hlab path --shell <bash|zsh|sh|json>` output.
 pub fn render_path_exports(p: Paths, shell: str) -> str fails { CoreError } {
     if shell == "json" {

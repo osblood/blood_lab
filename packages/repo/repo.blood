@@ -87,6 +87,9 @@ pub fn run_git(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails 
 /// The same, as git wrote it: in `status --porcelain` a space at the begin says something.
 pub fn run_git_raw(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fails { RepoError } {
     let full_args: Vec<str> = ["-C", dir.clone()]
+    // These talk to the server.
+    let far: Vec<str> = ["fetch", "pull", "push", "ls-remote"]
+    if args.len() > 0 && far.contains(args[0]) { for a in lab_core.git_login() { full_args.push(a.clone()) } }
     for a in args { full_args.push(a.clone()) }
     let out = std.sys.Process.run_status(std.sys.Command {
         args: full_args,
@@ -98,6 +101,19 @@ pub fn run_git_raw(dir: str, args: Vec<str>) -> str needs { std.sys.Process } fa
         fail RepoError { text: "git failed in $dir: $err" }
     }
     out.stdout.clone()
+}
+
+/// The top folder of the checkout that `dir` is in.
+pub fn repo_root(dir: str) -> str needs { std.sys.Process } fails { RepoError } {
+    run_git(dir, ["rev-parse", "--show-toplevel"]) catch { RepoError { .. } => fail RepoError { text: "$dir is not in a git checkout" } }
+}
+
+/// Repos whose name contains `text`, in any case. Empty: all.
+pub fn filter_repos(repos: [LocalRepo], text: str) -> Vec<LocalRepo> {
+    let q = to_lower(text)
+    let out: Vec<LocalRepo> = []
+    for r in repos { if to_lower(r.name).contains(q) { out.push(r.duplicate()) } }
+    out
 }
 
 /// Populate `branch` and `dirty` on a `LocalRepo`.

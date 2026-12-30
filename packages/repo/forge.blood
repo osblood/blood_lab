@@ -103,6 +103,20 @@ pub fn forge_info(cfg: ForgeConfig, owner_repo: str) -> ForgeRepo needs { http.C
     std.json.decode<ForgeRepo>(text) catch { e => fail RepoError { text: "bad Forgejo repo JSON: ${e.format()}" } }
 }
 
+/// `org/name` of a repo on the Forge. A bare name must be the name of exactly one repo there.
+pub fn forge_full_name(cfg: ForgeConfig, name: str) -> str needs { http.Client } fails { RepoError } {
+    if name.contains("/") { return name.clone() }
+    exact_name(forge_find(cfg, name, 50)?, name)?
+}
+
+priv fn exact_name(found: [ForgeRepo], name: str) -> str fails { RepoError } {
+    let same: Vec<str> = []
+    for r in found { if to_lower(r.name) == to_lower(name) { same.push(r.full_name.clone()) } }
+    if same.len() == 1 { return same[0].clone() }
+    if same.is_empty() { fail RepoError { text: "there is no repo '$name' on the Forge" } }
+    fail RepoError { text: "'$name' is the name of ${same.len()} repos on the Forge: ${std.text.join(same, ", ")}" }
+}
+
 /// Create a repository under `org` (or under the authenticated user if `org` is empty).
 pub fn forge_create(cfg: ForgeConfig, org: str, name: str, description: str, is_private: bool, default_branch: str) -> ForgeRepo needs { http.Client } fails { RepoError } {
     let w = std.json.Writer.new()

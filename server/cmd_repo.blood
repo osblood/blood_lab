@@ -11,6 +11,23 @@ priv fn forge_config(paths: lab_core.Paths) -> lab_repo.ForgeConfig needs { std.
     lab_repo.ForgeConfig { base_url: url, token }
 }
 
+/// `hlab git-credential get`: git asks this for the login of the Forge (`lab_core.git_login`). For another host it
+/// says nothing, so git goes on to what else it has.
+priv fn cmd_git_credential(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Unix, std.sys.Stdio } {
+    if args.len() != 2 || args[1] != "get" { return 0 }
+    let asked = std.sys.Stdio.read_all_bytes(65_536) catch { std.sys.IoError { .. } => return 1 }
+    let cfg = forge_config(lab_core.paths())
+    if cfg.token.is_empty() || !is_for_forge(asked.to_str() ?? "", cfg.base_url) { return 0 }
+    command_line.say("username=oauth2\npassword=${cfg.token}")
+    0
+}
+
+/// Only over https, and only to the host of the Forge: nobody else gets the token.
+priv fn is_for_forge(asked: str, forge_url: str) -> bool {
+    let lines = asked.lines()
+    forge_url.starts_with("https://") && lines.contains("protocol=https") && lines.contains("host=${lab_core.host_of(forge_url)}")
+}
+
 /// The folder of `name`: `.`, a path, or a checkout under the code folder.
 priv fn resolve_repo_dir(repos: [lab_repo.LocalRepo], name: str) -> str fails { lab_repo.RepoError } {
     if name == "." || name.starts_with("/") || name.starts_with("./") || name.starts_with("../") { return name.clone() }
@@ -159,7 +176,7 @@ priv fn show_branches(dir: str, json: bool) -> u8 needs { std.sys.Process, std.s
 
 priv fn cloned(p: lab_core.Paths, spec: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } fails { lab_repo.RepoError } {
     let cfg = forge_config(p)
-    command_line.say("✓ cloned to ${lab_repo.clone_repo(p.code, cfg, spec)?}")
+    command_line.say("✓ cloned to ${lab_repo.clone_repo(p.code, cfg.base_url, spec)?}")
     0
 }
 
@@ -237,7 +254,7 @@ priv fn forge_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
             // And here, as lab does. What stands there already is left alone.
             let dest = "${p.code}/$name"
             if std.sys.Fs.exists(dest) ?? true { std.sys.Stdio.eprintln("not cloned: $dest is there already"); return 0 }
-            let at = lab_repo.clone_repo(p.code, cfg, r.full_name)?
+            let at = lab_repo.clone_repo(p.code, cfg.base_url, r.full_name)?
             if !json { command_line.say("✓ cloned to $at") }
         },
         _ => { lab_repo.forge_delete(cfg, a.word(0))?; command_line.say("✓ deleted ${a.word(0)}") },

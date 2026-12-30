@@ -1,9 +1,14 @@
 /// Multi-repo skills sync writer: installs validated skills from `hero_skills` + `blood_skills`
 /// into Claude (`~/.claude/skills/`), AGY (`~/.gemini/config/skills/`), and updates
 /// `~/.claude/CLAUDE.md` (preserving everything below `<!-- personal:begin -->`) and `.lab-stamp`.
+/// `lab skills sync` writes the same places, so the result is the same: what one writes, the other must keep.
 namespace lab_skills
 
 pub const PERSONAL_MARKER: str = "<!-- personal:begin -->"
+
+/// The one skill that is made here, of all that stands in a folder `mother/`. Every session loads it.
+priv const MOTHER: str = "hero_mother"
+priv const MOTHER_IS: str = "Core Hero operating instructions for every Hero, Lab, service, build, and coding session."
 
 @derive(Copy)
 pub struct SyncOptions {
@@ -21,6 +26,8 @@ pub struct SyncReport {
     pub removed_stale: u64 = 0,
     pub stamp: str = "",
     pub dry_run: bool = false,
+    /// What the caller has to know: what was left as it is, and where a copy is.
+    pub notes: Vec<str> = [],
 }
 
 priv fn entries_of(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { SkillsError } {
@@ -47,6 +54,10 @@ pub fn ensure_real_dir(path: str) needs { std.sys.Fs } fails { SkillsError } {
             }
         }
     }
+    make_dir(path)?
+}
+
+priv fn make_dir(path: str) needs { std.sys.Fs } fails { SkillsError } {
     std.sys.Fs.make_dir_all(path) catch {
         std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot create directory $path: $kind" }
     }
@@ -61,17 +72,25 @@ priv fn copy_tree(src: str, dst: str) needs { std.sys.Fs } fails { SkillsError }
         if e.kind == std.sys.FileKind.Dir {
             copy_tree(from, to)?
         } else if e.kind == std.sys.FileKind.File {
-            let bytes = std.sys.Fs.read(from) catch {
-                std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot read $from: $kind" }
-            }
-            std.sys.Fs.write_atomic(to, bytes) catch {
-                std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot write $to: $kind" }
-            }
+            copy_file(from, to)?
         }
     }
 }
 
+/// With its rights: a script of a skill must stay one that can be run.
+priv fn copy_file(src: str, dst: str) needs { std.sys.Fs } fails { SkillsError } {
+    try {
+        let bytes = std.sys.Fs.read(src)?
+        let rights = std.sys.Fs.stat(src)?.mode & 0o777u16
+        let f = std.sys.AtomicFile.create(dst, if rights == 0u16 { 0o644u32 } else { rights.to_u32() })?
+        std.sys.AtomicFile.write_all(f, bytes) catch { e => { std.sys.AtomicFile.abort(move f); fail e } }
+        std.sys.AtomicFile.commit(move f)?
+    } catch { std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot copy $src to $dst: $kind" } }
+}
+
 priv fn copy_skill_assets(skill_dir: str, dest_dir: str) needs { std.sys.Fs } fails { SkillsError } {
+    // Files that are gone in the source go here too.
+    for sub in ["references", "scripts", "examples", "resources"] { remove_tree("$dest_dir/$sub")? }
     for e in entries_of(skill_dir)? {
         if e.kind == std.sys.FileKind.Dir && is_subdir(e.name) {
             copy_tree("$skill_dir/${e.name}", "$dest_dir/${e.name}")?
@@ -85,15 +104,84 @@ priv fn write_text_atomic(path: str, text: str) needs { std.sys.Fs } fails { Ski
     }
 }
 
-/// Merge generated managed header with any existing personal section below `<!-- personal:begin -->`.
-pub fn merge_personal_md(generated: str, existing: Option<str>) -> str {
-    let personal = "\n$PERSONAL_MARKER\n"
-    if existing is .Some(prev) {
-        if (try prev.find_from(PERSONAL_MARKER, 0)) is .Ok(pos) {
-            personal = "\n${prev[pos..prev.len()]}"
-        }
+/// What the owner of the machine wrote, from the marker on. The marker only counts at the start of a line.
+pub fn personal_region(existing: str) -> Option<str> {
+    let pos: u64 = 0
+    while (try existing.find_from(PERSONAL_MARKER, pos)) is .Ok(at) {
+        if at == 0 || existing.byte(at - 1) == 10 { return .Some(existing[at..existing.len()].clone()) }
+        pos = at + PERSONAL_MARKER.len()
     }
-    "${generated.trim()}$personal"
+    .None
+}
+
+/// The generated text, and below it what the owner wrote.
+pub fn merge_personal_md(generated: str, existing: Option<str>) -> str {
+    if existing is .Some(prev) && personal_region(prev) is .Some(mine) { return "${std.text.trim_end(generated)}\n\n$mine" }
+    generated.clone()
+}
+
+/// `~/.claude/CLAUDE.md`, from the default prompt of hero_skills: `agents/default/system.md`.
+/// One without the marker is replaced too, but never without a copy: it can be written by hand.
+priv fn install_prompt(repo: str, home: str, mut notes: Vec<str>) needs { std.sys.Fs } fails { SkillsError } {
+    let src = "$repo/agents/default/system.md"
+    if !(std.sys.Fs.exists(src) ?? false) { notes.push("there is no $src: CLAUDE.md is left as it is"); return () }
+    let raw = std.sys.Fs.read_text(src) catch { _ => fail SkillsError { text: "cannot read $src" } }
+    if raw.contains(PERSONAL_MARKER) { fail SkillsError { text: "$src contains $PERSONAL_MARKER, which is only for what a person adds to CLAUDE.md" } }
+
+    // Kimi fills in its own words, so it gets the text as it is.
+    let kimi = "$home/.kimi-code/agents/default"
+    make_dir(kimi)?
+    write_text_atomic("$kimi/system.md", raw)?
+    if std.sys.Fs.exists("$repo/agents/default/agent.yaml") ?? false { copy_file("$repo/agents/default/agent.yaml", "$kimi/agent.yaml")? }
+
+    let prompt = raw.replace("$${KIMI_WORK_DIR}", "<working_directory>").replace("$${KIMI_NOW}", "<current_time>")
+    let path = "$home/.claude/CLAUDE.md"
+    let prev: Option<str> = .None
+    if std.sys.Fs.exists(path) ?? true {
+        prev = .Some(std.sys.Fs.read_text(path) catch { _ => fail SkillsError { text: "cannot read $path, so it is not replaced: what you wrote in it would be lost" } })
+    }
+    let next = merge_personal_md(prompt, prev)
+    if prev is .Some(old) && !old.is_empty() && old != next && personal_region(old) is .None {
+        write_text_atomic("$path.superseded", old)?
+        notes.push("the CLAUDE.md of before had no $PERSONAL_MARKER: a copy of it is $path.superseded")
+    }
+    write_text_atomic(path, next)?
+}
+
+/// Makes `link` lead to `target`. A real file or folder in its place is not ours, and stays.
+priv fn ensure_link(link: str, target: str, mut notes: Vec<str>) needs { std.sys.Fs } fails { SkillsError } {
+    if (try std.sys.Fs.lstat(link)) is .Ok(st) {
+        if st.kind != std.sys.FileKind.Symlink { notes.push("$link is no link: it is left as it is"); return () }
+        if (std.sys.Fs.read_link(link) ?? "") == target { return () }
+        remove_tree(link)?
+    }
+    std.sys.Fs.symlink(target, link) catch { std.sys.IoError { kind, .. } => fail SkillsError { text: "cannot make the link $link: $kind" } }
+}
+
+/// The text of the skill `hero_mother`.
+pub fn build_mother(skills: [Skill]) -> str fails { SkillsError } {
+    let names: Vec<str> = []
+    for s in skills { if s.dir.split("/").contains("mother") { names.push(s.name.clone()) } }
+    let body = "# Hero Mother\n\n## Included Mother Skills\n\n"
+    for n in names { body.push("- [$n](/skill:$n)\n") }
+    body.push("\n---\n")
+    for i in 0..names.len() {
+        if i > 0 { body.push("\n\n---") }
+        body.push("\n## ${names[i]}\n\n${std.text.trim_end(expand_includes(skills, names[i], [names[i].clone()])?)}")
+    }
+    body
+}
+
+/// Takes away the skills that an earlier sync wrote. A link, a file, or a folder without SKILL.md is not ours, and stays.
+priv fn prune(dir: str, wanted: Set<str>) -> u64 needs { std.sys.Fs } fails { SkillsError } {
+    let n: u64 = 0
+    for e in entries_of(dir)? {
+        if e.name.starts_with(".") || e.kind != std.sys.FileKind.Dir || wanted.contains(e.name) { continue }
+        if !(std.sys.Fs.exists("$dir/${e.name}/SKILL.md") ?? false) { continue }
+        remove_tree("$dir/${e.name}")?
+        n += 1
+    }
+    n
 }
 
 /// Build the combined `.lab-stamp` value matching Rust `hero_lab` (`<hero_head>` or `<hero_head>+blood_skills=<blood_head>`).
@@ -127,6 +215,8 @@ pub fn sync_to_home(roots: [RootSpec], home: str, stamp: str, opts: SyncOptions)
         let _ = wanted_claude.insert(s.name.clone())
         let _ = wanted_agy.insert(agy_name(s.name))
     }
+    let _ = wanted_claude.insert(MOTHER.clone())
+    let _ = wanted_agy.insert(agy_name(MOTHER))
 
     let report = SyncReport {
         total_skills: res.skills.len(),
@@ -145,24 +235,7 @@ pub fn sync_to_home(roots: [RootSpec], home: str, stamp: str, opts: SyncOptions)
 
     ensure_real_dir(claude_dir)?
     ensure_real_dir(agy_dir)?
-
-    // Remove stale managed skill directories (keeping dotfiles such as `.lab-stamp`).
-    let removed: u64 = 0
-    for e in entries_of(claude_dir)? {
-        if e.name.starts_with(".") { continue }
-        if !wanted_claude.contains(e.name) {
-            remove_tree("$claude_dir/${e.name}")?
-            removed += 1
-        }
-    }
-    for e in entries_of(agy_dir)? {
-        if e.name.starts_with(".") { continue }
-        if !wanted_agy.contains(e.name) {
-            remove_tree("$agy_dir/${e.name}")?
-            removed += 1
-        }
-    }
-    report.removed_stale = removed
+    report.removed_stale = prune(claude_dir, wanted_claude)? + prune(agy_dir, wanted_agy)?
 
     // Write each skill (expanding !!include: directives + copying assets).
     for s in res.skills {
@@ -179,25 +252,23 @@ pub fn sync_to_home(roots: [RootSpec], home: str, stamp: str, opts: SyncOptions)
         copy_skill_assets(s.dir, a_skill_dir)?
         report.written_agy += 1
     }
+    let mother = build_mother(res.skills)?
+    let c_mother = "$claude_dir/$MOTHER"
+    ensure_real_dir(c_mother)?
+    write_text_atomic("$c_mother/SKILL.md", render_skill_md(MOTHER, MOTHER_IS, mother, false))?
+    let a_mother = "$agy_dir/${agy_name(MOTHER)}"
+    ensure_real_dir(a_mother)?
+    write_text_atomic("$a_mother/SKILL.md", render_skill_md(MOTHER, MOTHER_IS, mother, true))?
 
-    // Write combined commit stamp when non-empty.
+    // The prompt, and the links in ~/.agents that lead other agents to the same.
+    for r in roots { if r.name == "hero_skills" { install_prompt(parent_dir(r.path), h, mut report.notes)? } }
+    make_dir("$h/.agents")?
+    ensure_link("$h/.agents/skills", claude_dir, mut report.notes)?
+    if std.sys.Fs.exists("$h/.claude/CLAUDE.md") ?? false { ensure_link("$h/.agents/AGENTS.md", "$h/.claude/CLAUDE.md", mut report.notes)? }
+
+    // The stamp is last: it says that all of it is done.
     if !stamp.trim().is_empty() {
         write_text_atomic("$claude_dir/.lab-stamp", "${stamp.trim()}\n")?
     }
-
-    // Update ~/.claude/CLAUDE.md from `mother` + `hero_mother` if present, preserving personal block.
-    let mother_parts: Vec<str> = []
-    for name in ["mother", "hero_mother"] {
-        if (try expand_includes(res.skills, name, [name.clone()])) is .Ok(txt) {
-            mother_parts.push(txt)
-        }
-    }
-    if !mother_parts.is_empty() {
-        let claude_md = "$h/.claude/CLAUDE.md"
-        let prev = (try std.sys.Fs.read_text(claude_md)).ok()
-        let merged = merge_personal_md(std.text.join(mother_parts, "\n\n"), prev)
-        write_text_atomic(claude_md, merged)?
-    }
-
     report
 }

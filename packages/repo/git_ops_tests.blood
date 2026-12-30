@@ -47,28 +47,22 @@ test "a branch that the Forge does not have is only made when asked" {
     } }
 }
 
-/// A git that fails, and says how it was called: its words, and what was added for it to the environment.
+/// A git that fails, and says how it was called.
 priv layer Told: std.sys.Process {
     fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
-        let added = [e.clone() for e in cmd.env ?? [] if e.starts_with("GIT_CONFIG_")]
-        std.sys.Output { status: .Code(1), stderr: "words: ${std.text.join(cmd.args, " ")} added: ${std.text.join(added, " ")}", stdout: "" }
+        std.sys.Output { status: .Code(1), stderr: "words: ${std.text.join(cmd.args, " ")}", stdout: "" }
     }
-    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn self_path() -> str fails { std.sys.IoError } { "/bin/hlab" }
     fn pid() -> u32 { 1 }
     fn kill(pid: u64, sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
     fn ignore_sigpipe() { () }
     fn exit(code: u8) { () }
 }
 
-test "the token goes to the Forge only, and never in the address" {
-    let cfg = ForgeConfig { base_url: "https://forge.example/", token: "s3cret" }
+test "a clone asks hlab for the login, and has no login in its address" {
     provide { std.sys.Host } { provide { std.sys.MemFs, Told } {
-        match (try clone_repo("/code", cfg, "org/x")) {
-            .Err(RepoError { text }) => {
-                assert text.contains("words: clone https://forge.example/org/x.git /code/x added:")
-                assert text.contains("GIT_CONFIG_KEY_0=http.https://forge.example/.extraHeader")
-                assert text.contains("Basic ${std.enc.base64_str(std.bytes.of_str("oauth2:s3cret"), .Standard)}") && !text.contains("s3cret")
-            },
+        match (try clone_repo("/code", "https://forge.example/", "org/x")) {
+            .Err(RepoError { text }) => { assert text.ends_with("words: -c credential.helper=!'/bin/hlab' git-credential clone https://forge.example/org/x.git /code/x") },
             .Ok(_) => { assert false },
         }
         // Whether this is a repo with development is not known then, so nothing may be pushed.

@@ -6,3 +6,10 @@ test "forge_url trims trailing slashes and url_encode_query escapes spaces" {
     assert url_encode_query("blood lab") == "blood%20lab"
     assert url_encode_query("hero_lab-1.0") == "hero_lab-1.0"
 }
+
+test "a bare name is only good when one repo on the Forge has it" {
+    let found = [ForgeRepo { name: "hero_lab", full_name: "a/hero_lab" }, ForgeRepo { name: "Blood_Lab", full_name: "b/Blood_Lab" }, ForgeRepo { name: "hero_lab", full_name: "c/hero_lab" }]
+    assert exact_name(found, "blood_lab")? == "b/Blood_Lab"
+    assert (try exact_name(found, "hero_lab")).is_err()
+    assert (try exact_name(found, "lab")).is_err()
+}

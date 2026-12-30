@@ -162,36 +162,19 @@ priv fn pin_libs(dir: str) needs { std.sys.Process } fails { RepoError } {
 }
 
 /// Clone a Forgejo repo (`org/name` or full URL) into `$code_root/<name>`.
-/// The token goes to git in its environment: not in the address, so it is not in the list of processes and not in
-/// `.git/config`, and only to the Forge itself.
-pub fn clone_repo(code_root: str, cfg: ForgeConfig, spec: str) -> str needs { std.sys.Process, std.sys.Fs, std.sys.Env } fails { RepoError } {
-    let base = lab_core.trim_end_matches(cfg.base_url, "/")
+/// Git asks hlab for the login (`lab_core.git_login`): the token is not in the address, the list of processes or `.git/config`.
+pub fn clone_repo(code_root: str, forge_url: str, spec: str) -> str needs { std.sys.Process, std.sys.Fs } fails { RepoError } {
     let url = if spec.starts_with("http://") || spec.starts_with("https://") || spec.starts_with("git@") { spec.clone() }
-        else if spec.contains("/") { "$base/$spec.git" }
+        else if spec.contains("/") { "${lab_core.trim_end_matches(forge_url, "/")}/$spec.git" }
         else { fail RepoError { text: "clone requires org/repo or full URL, got '$spec'" } }
     let parts = lab_core.trim_end_matches(url, ".git").split("/")
     let dest = "$code_root/${parts[parts.len() - 1]}"
     if std.sys.Fs.exists(dest) ?? true { fail RepoError { text: "destination already exists: $dest" } }
     let c = std.sys.command("git")
-    c.args = ["clone", url.clone(), dest.clone()]
-    c.timeout_ns = 180_000_000_000
-    if cfg.token != "" && base.starts_with("https://") { c.env = .Some(token_env(base, cfg.token)) }
+    c.args = lab_core.git_login()
+    for a in ["clone", url, dest.clone()] { c.args.push(a.clone()) }
+    c.timeout_ns = 1_800_000_000_000
     let out = std.sys.Process.run_status(c) catch { std.sys.IoError { kind, .. } => fail RepoError { text: "cannot run git clone: $kind" } }
     if !(out.status is .Code(0)) { fail RepoError { text: "git clone failed for $spec: ${out.stderr.trim()}" } }
     dest
-}
-
-/// This environment, and in it for git: what it says to `base` to be let in.
-priv fn token_env(base: str, token: str) -> Vec<str> needs { std.sys.Env } {
-    let all: Vec<str> = []
-    for e in std.sys.Env.vars_bytes() {
-        let key = e.key.to_str() ?? continue
-        let value = e.value.to_str() ?? continue
-        if key == "" || key.starts_with("GIT_CONFIG_") { continue }
-        all.push("$key=$value")
-    }
-    all.push("GIT_CONFIG_COUNT=1")
-    all.push("GIT_CONFIG_KEY_0=http.$base/.extraHeader")
-    all.push("GIT_CONFIG_VALUE_0=Authorization: Basic ${std.enc.base64_str(std.bytes.of_str("oauth2:$token"), .Standard)}")
-    all
 }

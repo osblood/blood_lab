@@ -135,12 +135,12 @@ priv fn cmd_keep(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
                 if named && (!a.words.is_empty() || a.has("--note")) { return usage("keep set", "REPO TAG, or --repo and --tag") }
                 if !named && a.words.len() != 2 { return usage("keep set", "needs REPO and TAG") }
                 let ks = if named { lab_services.replace_keeps(kf, a.all("--repo"), a.all("--tag"))? }
-                    else { lab_services.set_keep(kf, lab_services.KeepEntry { service: a.word(0), commit: a.word(1), note: a.value("--note") ?? "" })? }
+                    else { lab_services.set_keep(kf, lab_services.KeepEntry { service: lab_build.repo_name(a.word(0)), commit: a.word(1), note: a.value("--note") ?? "" })? }
                 for k in ks { command_line.say("✓ kept: ${k.service} at ${k.commit}") }
             },
             _ => {
                 if a.words.len() != 1 { return usage("keep clear", "needs one REPO") }
-                command_line.say(if lab_services.clear_keep(kf, a.word(0))? { "✓ ${a.word(0)} is not kept any more" } else { "${a.word(0)} was not kept" })
+                command_line.say(if lab_services.clear_keep(kf, lab_build.repo_name(a.word(0)))? { "✓ ${a.word(0)} is not kept any more" } else { "${a.word(0)} was not kept" })
             },
         }
         0

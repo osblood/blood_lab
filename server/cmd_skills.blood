@@ -42,6 +42,7 @@ priv fn cmd_skills(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sy
         command_line.say("  agy:     ${rep.agy_dir} (${rep.written_agy} written)")
         if rep.removed_stale > 0 { command_line.say("  pruned:  ${rep.removed_stale} stale dir(s)") }
         if !rep.stamp.is_empty() { command_line.say("  stamp:   ${rep.stamp}") }
+        for n in rep.notes { command_line.say("  note:    $n") }
         return 0
     }
 
