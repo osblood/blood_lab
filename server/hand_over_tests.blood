@@ -1,0 +1,28 @@
+namespace lab
+
+test "what only the Rust lab has goes there" {
+    for line in ["builder target-dir", "user list", "test . --hflow", "bf status", "repo merge x", "repo delete x --local", "repo pull --force", "secrets export", "proc start",
+        "service deployments", "service lhumina_code/hero_db update --check", "install nerdctl", "build --download --install --from-repo x", "build x --push"] {
+        assert words_for_lab(std.text.split_whitespace(line))
+    }
+}
+
+test "what hlab does itself stays here" {
+    for line in ["repo pull", "repo push -m merge", "repo delete a/b --remote --yes", "secrets get KEY", "proc status", "service hlab restart", "service hdocs download", "build --restart --fast",
+        "install core", "skills sync", "update", "self update", "agent user", "bogus"] {
+        assert !words_for_lab(std.text.split_whitespace(line))
+    }
+    assert !words_for_lab([])
+}
+
+test "names of build and service" {
+    assert names_in(["build", "a,b", "--fast", "c"]) == ["a", "b", "c"]
+    assert is_known("blood_code/blood_proxy") && is_known("hproxy") && is_known("core")
+    assert !is_known("hero_db") && !is_known("lhumina_code/hero_indexer")
+}
+
+test "the message of a push is not the repo" {
+    assert pushed_repo(["repo", "push", "-m", "a/b c", "x"]) == "x"
+    assert pushed_repo(["repo", "push", "-m", "fix"]) == "." && pushed_repo(["repo", "push"]) == "."
+    assert pushed_repo(["repo", "push", "--dry-run", "y", "--branch", "main"]) == "y"
+}

@@ -75,7 +75,7 @@ priv fn build_or_repair(p: lab_core.Paths, at: str, opts: lab_build.BuildOptions
                 was = now
                 attempt += 1
                 std.sys.Stdio.eprintln("$text\n→ repair, attempt $attempt of $repairs")
-                let lab = "${p.host_bin}/lab"
+                let lab = lab_rust() ?? "${p.host_bin}/lab"
                 let who = lab_build.repair_once(if lab_build.is_program(lab) { lab } else { "lab" }, at, text, attempt, repairs)?
                 command_line.say("→ $who is done, building again")
             },

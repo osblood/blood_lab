@@ -60,6 +60,15 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 | `hlab --server` / `--start` / `--status` / `--meta` | The standard commands of a Hero program |
 | `hlab_ui` | Open the native PoraUI window (never starts the server) |
 
+## In the place of the Rust `lab`
+
+`~/.local/bin/lab` is then a link to `hlab`, and the Rust program is kept beside it as `lab_rust`. A call that only that one can do goes there with the same arguments: a build or push of a Rust repo, `lab builder`, `lab user`, `lab bf`, `lab repo merge` and so on (`server/hand_over.blood`). Without a `lab_rust`, `hlab` says that it does not have it. The Rust one sees the link and installs and updates itself as `lab_rust`.
+
+```bash
+mv ~/.local/bin/lab ~/.local/bin/lab_rust && ln -s ~/hero/bin/hlab ~/.local/bin/lab   # take the place
+mv -f ~/.local/bin/lab_rust ~/.local/bin/lab                                            # and back
+```
+
 On purpose not as in `lab`:
 
 | `hlab` | `lab` | Why |

@@ -140,7 +140,7 @@ priv fn no_command(cmd: str) -> u8 needs { std.sys.Stdio } {
     let words = std.text.split_whitespace(ONLY_LAB)
     std.sys.Stdio.eprintln(
         if cmd == "self" { "hlab has no `self`: hlab update hlab" }
-        else if words.contains(cmd) { "hlab has no `$cmd`: it is in lab, see: lab $cmd --help" }
+        else if words.contains(cmd) { "hlab has no `$cmd`: it is in the Rust lab, which would be here as ~/.local/bin/lab_rust" }
         else { "hlab does not know `$cmd`, see: hlab --help" })
     2
 }

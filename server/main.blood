@@ -91,6 +91,7 @@ pub fn run(given: Vec<str>) -> u8 needs { lab.Inside, std.sys.ProcSys, std.sys.S
         if args == ["--server"] { return provide { std.sys.Signals.Live } { serve(about) } }
         let cmd = args[0]
         if cmd == "git-credential" { return cmd_git_credential(args) }
+        if hand_over(args) is .Some(code) { return code }
         if cmd == "help" { return show_help(args[1]) }
         if help_of(cmd) is .None { return no_command(cmd) }
         // Before anything is done: asking for help must never do the thing.

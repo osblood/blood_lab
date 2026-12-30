@@ -1,0 +1,118 @@
+/// What only the Rust `lab` can do. Where hlab has its place, that one is kept as `lab_rust`, and hlab gives it
+/// such a call with the same arguments: then whoever says `lab` need not know which of the two does it.
+namespace lab
+
+/// Its subcommands that hlab does not have, of the commands that both have.
+priv fn only_in_lab(cmd: str) -> Vec<str> {
+    let words = match cmd {
+        "repo" => "merge merge-branch copy rename worktree workmerge workdiscard add path-home paths-crate identity-init ensure-env",
+        "secrets" => "share keep export import rotate revoke refs audit",
+        "skills" => "edit fix tag-set",
+        "proc" => "start stop stop-all clean check reregister service-status service-stop sync",
+        "tools" => "deploycheck identity schemadoc intent",
+        "services" => "stop reset clean check reregister sync",
+        "service" => "deployments",
+        "install" => "base rust ai claude kimi zed py bun chrome dioxus onnxruntime nerdctl yazi rust-builder builder mbx musl-cross ensure-shell-init",
+        _ => "",
+    }
+    std.text.split_whitespace(words)
+}
+
+/// Whether the words alone say that it is for `lab`. For `self` it is not: that would put the Rust one back in the
+/// place of hlab.
+priv fn words_for_lab(args: Vec<str>) -> bool {
+    if args.is_empty() || args[0] == "self" { return false }
+    let cmd = args[0].clone()
+    if std.text.split_whitespace(ONLY_LAB).contains(cmd) { return true }
+    if args.len() > 1 && only_in_lab(cmd).contains(args[1]) { return true }
+    if cmd == "repo" && args.len() > 1 {
+        return (args[1] == "delete" && args.contains("--local")) || (args[1] == "pull" && args.contains("--force")) || (args[1] == "branch" && args.contains("--all"))
+    }
+    // Options that only a Rust repo has a use for.
+    let far: Vec<str> = ["--download", "--from-repo", "--locked", "--package", "--commit-dirty", "--push", "--farm", "--bin"]
+    if cmd == "build" { for a in args { if far.contains(a) { return true } } }
+    if cmd == "service" { return args.contains("--ql") || args.contains("--check") }
+    false
+}
+
+/// The names that `build` and `service` are asked for: before an option there is no other word.
+priv fn names_in(args: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 1..args.len() {
+        if args[i] == "--" { break }
+        if args[i].starts_with("-") { continue }
+        for t in args[i].split(",") { if t.trim() != "" { out.push(t.trim().clone()) } }
+    }
+    out
+}
+
+/// The repo that `repo push` is asked for, and not the text of its message.
+priv fn pushed_repo(args: Vec<str>) -> str {
+    let i: u64 = 2
+    while i < args.len() {
+        if args[i] == "-m" || args[i] == "--message" || args[i] == "--branch" { i += 2; continue }
+        if !args[i].starts_with("-") { return args[i].clone() }
+        i += 1
+    }
+    "."
+}
+
+/// A name that hlab knows itself: an app or a deployment, also with the organisation before it.
+priv fn is_known(name: str) -> bool {
+    let parts = name.split("/")
+    let last = parts[parts.len() - 1].clone()
+    lab_build.resolve_blood_app(last) is .Some(_) || lab_build.member(last) is .Some(_) || !lab_build.members_of(last).is_empty()
+}
+
+/// Whether `hlab build` of this name is of a Rust repo. One that is not here is cloned by lab, as always.
+priv fn is_rust_repo(code: str, name: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let dir = name.clone()
+    if !(name.starts_with("/") || name.starts_with(".")) {
+        if name == "all" || is_known(name) { return false }
+        let parts = name.split("/")
+        match (try lab_repo.resolve_unique(lab_repo.scan_local_repos(code), parts[parts.len() - 1])) {
+            .Ok(hit) => { dir = hit.path },
+            .Err(lab_repo.RepoError { .. }) => return name.contains("/") && !parts[parts.len() - 1].starts_with("blood_"),
+        }
+    } else { dir = lab_repo.repo_root(name) ?? name.clone() }
+    lab_build.detect_kind(dir) is .Rust
+}
+
+/// Whether this call is for the Rust `lab`.
+priv fn is_for_lab(args: Vec<str>) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if words_for_lab(args) { return true }
+    if args.is_empty() { return false }
+    let names = names_in(args)
+    if args[0] == "build" {
+        if lab_core.wants_help(args) || args.contains("--all") || args.contains("--list") { return false }
+        if names.is_empty() { names.push(".") }
+        let code = lab_core.paths().code
+        for n in names { if is_rust_repo(code, n) { return true } }
+        return false
+    }
+    // lab also sees to the repos that depend on a Rust one.
+    if args[0] == "repo" && args.len() > 1 && args[1] == "push" {
+        if lab_core.wants_help(args) || args.contains("--all") { return false }
+        return is_rust_repo(lab_core.paths().code, pushed_repo(args))
+    }
+    if args[0] == "service" {
+        let brings = args.contains("--download") || args.contains("--update") || names.contains("download") || names.contains("update")
+        for n in names { if !is_verb(n) && !is_known(n) && (brings || n.contains("/")) { return true } }
+    }
+    false
+}
+
+/// The Rust `lab` that was kept. Its folder first: a service or a script often has a short PATH.
+priv fn lab_rust() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let own = "${std.sys.Env.var("HOME") ?? ""}/.local/bin/lab_rust"
+    if std.sys.Fs.exists(own) ?? false { return .Some(own) }
+    std.sys.which("lab_rust", .AllowScripts)
+}
+
+/// Gives the call to the Rust `lab` when it is for that one. Comes back only when it is not, or when none is here.
+priv fn hand_over(args: Vec<str>) -> Option<u8> needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let .Some(prog) = lab_rust() else { return .None }
+    if !is_for_lab(args) { return .None }
+    std.sys.Stdio.eprintln(become(prog, args, ""))
+    .Some(1)
+}
