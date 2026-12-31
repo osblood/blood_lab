@@ -52,6 +52,8 @@ priv fn help_of(cmd: str) -> Option<str> {
   info [ORG/NAME | NAME] [--json] | user [--json]
   new ORG/NAME [--public | -p] [-d TEXT] [--branch NAME] [--json]
                                       on the Forge and here; private, unless --public (lab: the other way round)
+  visibility ORG/NAME --private | --public --yes   [--json]
+                                      who sees it on the Forge. --yes: with its whole history, for everybody
   delete ORG/NAME --remote --yes      on the Forge; it cannot be undone
   Also in lab: merge, copy, rename, worktree, delete --local, pull --force and branch --all."),
         "build" => .Some("hlab build [NAME[,NAME]... | --all] [OPTIONS]        without a NAME: the repo you are in

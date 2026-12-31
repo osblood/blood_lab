@@ -19,3 +19,10 @@ test "each command has help" {
     for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "deployments", "install", "update", "reset", "service", "services", "proc", "keep", "tools", "agent"] { assert help_of(c) is .Some(_) }
     assert help_of("bogus") is .None
 }
+
+test "a repo becomes public only when it is named in full and with --yes" {
+    assert visibility_refusal("a/b", true, false, true) == "" && visibility_refusal("a/b", false, true, false) == ""
+    assert visibility_refusal("a/b", true, false, false).contains("--yes")
+    assert visibility_refusal("a/b", false, false, true) != "" && visibility_refusal("a/b", true, true, true) != ""
+    for name in ["b", "a/", "/b", "a/b/c", "."] { assert visibility_refusal(name, true, false, true) == "needs ORG/NAME" }
+}

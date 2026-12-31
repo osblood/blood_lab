@@ -136,6 +136,22 @@ pub fn forge_create(cfg: ForgeConfig, org: str, name: str, description: str, is_
     std.json.decode<ForgeRepo>(text) catch { e => fail RepoError { text: "bad Forgejo create JSON: ${e.format()}" } }
 }
 
+/// Let everybody see a repository, or only who has a right to it (`PATCH /api/v1/repos/<owner>/<name>`).
+pub fn forge_set_private(cfg: ForgeConfig, owner_repo: str, is_private: bool) -> ForgeRepo needs { http.Client } fails { RepoError } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("private", is_private)
+    w.end_object()
+    let body = std.bytes.of_str(std.json.Writer.finish(move w))
+    let req = http.ClientRequest.patch(forge_url(cfg, "/repos/$owner_repo"))
+        .with_header("Content-Type", "application/json") catch { _ => fail RepoError { text: "invalid Content-Type header" } }
+    let resp = forge_send(cfg, req.with_bytes_body(move body))?
+    let text = std.text.from_utf8(resp.body) catch { _ => fail RepoError { text: "non-UTF8 Forgejo repo response" } }
+    let r = std.json.decode<ForgeRepo>(text) catch { e => fail RepoError { text: "bad Forgejo repo JSON: ${e.format()}" } }
+    if r.private != is_private { fail RepoError { text: "the Forge left $owner_repo as it was: ${if r.private { "private" } else { "public" }}" } }
+    r
+}
+
 /// Delete a repository (`DELETE /api/v1/repos/<owner>/<name>`).
 pub fn forge_delete(cfg: ForgeConfig, owner_repo: str) needs { http.Client } fails { RepoError } {
     let _ = forge_send(cfg, http.ClientRequest.delete(forge_url(cfg, "/repos/$owner_repo")))?

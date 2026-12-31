@@ -76,6 +76,7 @@ On purpose not as in `lab`:
 | `build --check` checks types, lint and tests | a dry run | `--dry-run` is the dry run |
 | `service NAME` shows the status | installs and starts it | looking changes nothing |
 | `repo new` makes a private repo | visible, unless `-p` | public is asked for with `--public` |
+| `repo visibility ORG/NAME --private`, or `--public --yes` | has no such command | what was public once cannot be taken back, so that asks for `--yes` |
 | `repo pull` is fast-forward only | commits local work and merges | nothing is committed unasked |
 | `repo branch B` takes local work along | commits and pushes it first | same |
 | `repo push` with changes needs `-m` | makes a message with a model | who changes something says why |
