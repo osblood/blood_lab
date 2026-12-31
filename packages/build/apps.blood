@@ -46,6 +46,7 @@ pub fn known_blood_apps() -> Vec<BloodApp> {
         BloodApp { app: "hreflex", repo: "blood_reflex", service: "blood_reflex", server: "hreflex", binaries: ["hreflex"], standby: true },
         BloodApp { app: "hproc", repo: "blood_proc", service: "blood_proc", server: "hproc", binaries: ["hproc"], standby: true },
         BloodApp { app: "hsal", repo: "blood_system_sal", service: "blood_system_sal", server: "hsal", binaries: ["hsal"], standby: true },
+        BloodApp { app: "hindex", repo: "blood_indexer", service: "blood_indexer", server: "hindex", binaries: ["hindex"], standby: true },
         BloodApp { app: "hproxy", repo: "blood_proxy", service: "blood_proxy", server: "hproxy", binaries: ["hproxy"], standby: true },
         BloodApp { app: "hrouter", repo: "blood_router", service: "blood_router", server: "hrouter", binaries: ["hrouter"], standby: true },
     ]

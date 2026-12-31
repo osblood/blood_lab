@@ -23,9 +23,9 @@ A deployment is a named set of apps, in `packages/build/deployments.blood`. Each
 | `minimal` | `hero_router` |
 | `core` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `hagent`, `hnav` |
 | `workstation`, the usual one | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` |
-| `developer`, or `all` | `hoschema`, `blood_buildmaster`, `ui_tools`, `skills`, `hreflex`, `hrouter`, `hproxy` |
+| `developer`, or `all` | `hoschema`, `blood_buildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy`, `hbuilder` |
 
-`hero_router` is still from Rust, and is downloaded when it is not here. `hero_reflex` is the Blood program `hreflex` under that name. `hreflex`, `hrouter` and `hproxy`, the Blood versions of these and of `hero_proxy`, are installed beside them and not started. The deployments of servers are in `lab`.
+`hero_router` is still from Rust, and is downloaded when it is not here. `hero_reflex` is the Blood program `hreflex` under that name. `hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy` and `hbuilder`, the Blood versions of services in Rust, are installed beside them and not started. The deployments of servers are in `lab`.
 
 ## Build & Install from a Local Checkout
 
