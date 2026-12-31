@@ -254,13 +254,13 @@ pub fn bring_proc(p: lab_core.Paths) -> str needs { std.sys.Env, std.sys.Fs, std
             .Current => (),
         }
     }
-    let _ = run_step("", "screen", ["-dmS", name, "${p.bin}/$name", "--server"]) catch { BuildError { text } => fail BuildError { text: "$text\nscreen is needed to start hero_proc: sudo apt-get install screen" } }
+    let _ = run_step("", "screen", ["-dmS", name.clone(), "${p.bin}/$name", "--server"]) catch { BuildError { text } => fail BuildError { text: "$text\nscreen is needed to start hero_proc: sudo apt-get install screen" } }
     for _ in 0..40 { if lab_services.proc_alive(p) { return "✓ hero_proc runs" }; let _ = run_step("", "sleep", ["0.5"])? }
     fail BuildError { text: "hero_proc is started and does not answer: screen -r $name" }
 }
 
 /// Lets hero_proc start and keep a service of the platform that stands in its place.
-pub fn start_platform(p: lab_core.Paths, s: RustService, again: bool) needs { std.sys.Net, std.sys.Unix, std.sys.Process } fails { BuildError } {
+pub fn start_platform(p: lab_core.Paths, s: RustService, again: bool) needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process } fails { BuildError } {
     if s.blood { let _ = run_step("", "${p.bin}/${s.name}", [if again { "--restart" } else { "--start" }])?; return () }
     let hp = if is_program("${p.bin}/hproc") { "${p.bin}/hproc" } else { "${p.bin}/hero_proc" }
     if !(lab_services.service_names(p) ?? []).contains(s.name) {
