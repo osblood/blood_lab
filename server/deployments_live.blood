@@ -1,0 +1,50 @@
+/// Live RPC implementation of `blood_lab.deployments.DeploymentsApi`.
+namespace lab.deployments
+
+/// All of these, or a fault: before anything is started.
+priv fn known(names: Vec<str>) fails { rpcbin.Fault } {
+    let _ = lab_build.expand(names) catch { lab_build.BuildError { text, .. } => fail lab.background_fault(text) }
+}
+
+pub layer DeploymentsApi.Live(paths: lab_core.Paths): DeploymentsApi needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
+    fn deployment_list() -> std.Vec<Deployment> fails { rpcbin.Fault } {
+        let out: std.Vec<Deployment> = []
+        for d in lab_build.known_deployments() {
+            out.push(Deployment { name: d.name.clone(), about: d.about.clone(), extends: d.extends.clone(), members: lab_build.members_of(d.name), usual: d.name == lab_build.USUAL })
+        }
+        out
+    }
+
+    fn deployment_status(name: str) -> std.Vec<MemberState> fails { rpcbin.Fault } {
+        let names = lab_build.members_of(name)
+        if names.is_empty() { fail lab.background_fault("there is no deployment `$name`") }
+        let out: std.Vec<MemberState> = []
+        for n in names {
+            let m = lab_build.wellness(paths, n)
+            out.push(MemberState { name: n.clone(), kind: m.kind.clone(), installed: m.installed, ok: m.ok, detail: m.detail.clone() })
+        }
+        out
+    }
+
+    fn install_start(req: InstallReq) -> str fails { rpcbin.Fault } {
+        known(req.names)?
+        lab.in_background(paths, req.names, lab.words_of(["install"], [("--pull", req.pull), ("--no-start", req.no_start), ("--dry-run", req.dry_run)], req.names))?
+    }
+
+    fn update_start(req: UpdateReq) -> str fails { rpcbin.Fault } {
+        known(req.names)?
+        lab.in_background(paths, req.names, lab.words_of(["update"], [("--no-self", req.no_self), ("--dry-run", req.dry_run)], req.names))?
+    }
+
+    fn download_start(req: DownloadReq) -> str fails { rpcbin.Fault } {
+        if req.names.is_empty() { fail lab.background_fault("download what? Name a deployment or an app") }
+        known(req.names)?
+        let args = lab.words_of(["service", std.text.join(req.names, ",")], [("--update", req.newest), ("--download", !req.newest), ("--no-start", req.no_start)], [])
+        lab.in_background(paths, req.names, args)?
+    }
+
+    fn reset_start(req: ResetReq) -> str fails { rpcbin.Fault } {
+        known(req.names)?
+        lab.in_background(paths, req.names, lab.words_of(["reset"], [("--yes", req.yes), ("--dry-run", !req.yes)], req.names))?
+    }
+}

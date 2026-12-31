@@ -31,6 +31,8 @@ priv fn repo_detail(s: Model, mut v: ui.View<Msg>) {
     let name = s.selected_repo.clone()
     if name.is_empty() {
         poraui.text(mut v, "pick", "Choose a repository on the left.", t, poraui.Text { muted: true, width: .Fill })
+        poraui.input(mut v, "commit_in", "What changed, for Push all", s.commit_message.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "commit_message", text } })
+        push_switches(s, mut v)
         return
     }
     if (s.repo_named(name)) is .Some(r) {
@@ -38,31 +40,121 @@ priv fn repo_detail(s: Model, mut v: ui.View<Msg>) {
         detail_line(mut v, "d_branch", "Branch", if r.branch.is_empty() { "none" } else { r.branch.clone() }, t)
         detail_line(mut v, "d_dirty", "Changes", if r.dirty { "uncommitted changes" } else { "clean" }, t)
     }
+    if s.repo_info is .Some(f) {
+        detail_line(mut v, "d_forge", "On the Forge", "${f.full_name}, ${if f.private { "private" } else { "public" }}, usual branch ${f.default_branch}", t)
+    }
     v.row("git_btns", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
         poraui.button(mut v, "branches", "Branches", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.GitBranch) }, Msg.Do { op: Op.RepoBranches { name: name.clone() } })
         poraui.button(mut v, "pull", "Pull", t, poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.CloudDownload) }, Msg.Do { op: Op.RepoPull { name: name.clone() } })
-        poraui.button(mut v, "push", "Push", t, poraui.Button { variant: .DangerSoft, size: .Sm, icon: .Some(.CloudUpload) }, Msg.Ask { what: Confirm.PushRepo { name: name.clone() } })
+        act(mut v, "info", "Ask the Forge", t, Op.RepoInfo { name: name.clone() })
     }
     if !s.branches.is_empty() {
-        v.row("branch_list", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        v.col("branch_list", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
             for i in 0..s.branches.len() {
-                poraui.chip(mut v, "b_$i", s.branches[i].clone(), t, poraui.Chip { color: .Default, size: .Sm })
+                poraui.button(mut v, "b_$i", s.branches[i].clone(), t, poraui.Button { variant: .Ghost, size: .Sm }, Msg.SetField { field: "branch", text: s.branches[i].clone() })
             }
         }
     }
+    form_field(s, mut v, "branch", "Go to this branch")
+    v.row("switch_row", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+        flag_switch(s, mut v, "branch_create", "Make it when there is none")
+        act(mut v, "switch", "Go", t, Op.RepoSwitch { req: lab.repo.RepoSwitchReq { name: name.clone(), branch: s.text_of("branch").trim().clone(), create: s.flag_on("branch_create") } })
+    }
 
     poraui.separator(mut v, "sep", .Horizontal, t)
-    poraui.card_title(mut v, "Commit everything in ${name}", t)
-    poraui.input(mut v, "commit_in", "Commit message", s.commit_message.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "commit_message", text } })
+    poraui.card_title(mut v, "Commit and push all of ${name}", t)
+    poraui.input(mut v, "commit_in", "What changed", s.commit_message.clone(), t, poraui.Input {}, { move text => Msg.SetField { field: "commit_message", text } })
+    push_switches(s, mut v)
     let commit = Op.RepoCommit { name: name.clone(), message: s.commit_message.clone() }
     let ok = s.problem_of(commit).is_empty()
-    poraui.button(mut v, "commit", "Commit all", t, poraui.Button { variant: .Primary, size: .Sm, disabled: !ok, icon: .Some(.GitCommitHorizontal) }, Msg.Do { op: commit })
+    v.row("push_btns", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+        poraui.button(mut v, "commit", "Commit all", t, poraui.Button { variant: .Secondary, size: .Sm, disabled: !ok, icon: .Some(.GitCommitHorizontal) }, Msg.Do { op: commit })
+        push_button(s, mut v, name, "Commit and push")
+    }
+}
+
+priv fn push_switches(s: Model, mut v: ui.View<Msg>) {
+    flag_switch(s, mut v, "push_dry", "Only say what would be pushed")
+    flag_switch(s, mut v, "push_hotfix", "Also to main or integration")
+    flag_switch(s, mut v, "push_force", "Also to a protected branch")
+}
+
+/// A dry run starts at once, a real push asks first.
+priv fn push_button(s: Model, mut v: ui.View<Msg>, name: str, label: str) {
+    let req = s.push_request(name)
+    if req.dry_run { act(mut v, "push", "What would be pushed?", s.theme, Op.Start { what: Start.Push { req } }) }
+    else { ask(mut v, "push", label, s.theme, Confirm.Push { req }) }
+}
+
+/// The repos on the Forge: find, clone, make, show to everybody or not, and delete.
+priv fn draw_forge(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.row("forge_body", ui.Box { w: .Fill, gap: 12.0, align: .Start }) { mut v =>
+        poraui.card(mut v, "found", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+            poraui.card_title(mut v, "Find on the Forge", t)
+            form_field(s, mut v, "find_text", "Name or description")
+            form_field(s, mut v, "find_org", "Only of this organisation")
+            act(mut v, "find", "Find", t, Op.RepoFind { text: s.text_of("find_text"), org: s.text_of("find_org") })
+            if s.searched && s.found.is_empty() { note(mut v, "nothing", "Nothing found.", t) }
+            if !s.found.is_empty() {
+                form_field(s, mut v, "forge_sure", "To delete one or make it public: type its org/name here")
+                v.scroll("found_scroll", ui.Box { w: .Fill, h: .Fixed(420.0) }) { mut v =>
+                    v.col("found_rows", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                        for i in 0..s.found.len() { forge_row(mut v, i, s.found[i].clone(), t) }
+                    }
+                }
+            }
+        }
+        v.col("forge_side", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+            poraui.card(mut v, "clone", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                poraui.card_title(mut v, "Clone", t)
+                form_field(s, mut v, "clone_repo", "org/name, or an address")
+                act(mut v, "clone_btn", "Clone", t, Op.Start { what: Start.Clone { repo: s.text_of("clone_repo") } })
+            }
+            poraui.card(mut v, "new", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                poraui.card_title(mut v, "New repo", t)
+                form_field(s, mut v, "new_repo", "org/name, or a name for your own account")
+                form_field(s, mut v, "new_about", "Description")
+                form_field(s, mut v, "new_branch", "Branch (empty = development)")
+                flag_switch(s, mut v, "new_public", "Everybody may see it")
+                act(mut v, "new_btn", "Make it and clone it", t, Op.Start { what: Start.NewRepo { req: lab.repo.RepoNewReq {
+                    repo: s.text_of("new_repo").trim().clone(), description: s.text_of("new_about"), public: s.flag_on("new_public"), branch: s.text_of("new_branch").trim().clone(),
+                } } })
+            }
+        }
+    }
+}
+
+priv fn forge_row(mut v: ui.View<Msg>, i: u64, f: lab.repo.ForgeRepo, t: poraui.theme.Theme) {
+    v.col("f_$i", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 6.0 }) { mut v =>
+            poraui.text(mut v, "name", f.full_name.clone(), t, poraui.Text { face: ui.FACE_MEDIUM, width: .Fill })
+            poraui.chip(mut v, "who", if f.private { "private" } else { "public" }, t, poraui.Chip { color: if f.private { .Default } else { .Accent }, size: .Sm })
+        }
+        if !f.description.is_empty() { note(mut v, "about", f.description, t) }
+        v.row("btns", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+            act(mut v, "clone", "Clone", t, Op.Start { what: Start.Clone { repo: f.full_name.clone() } })
+            if f.private { ask(mut v, "public", "Make public", t, Confirm.MakePublic { repo: f.full_name.clone() }) }
+            else { act(mut v, "private", "Make private", t, Op.RepoVisibility { repo: f.full_name.clone(), public: false }) }
+            ask(mut v, "delete", "Delete", t, Confirm.DeleteRepo { repo: f.full_name.clone() })
+        }
+    }
 }
 
 pub fn draw_repos(s: Model, mut v: ui.View<Msg>) {
     let t = s.theme
     let shown = s.filtered_repos()
     v.col("repos_tab", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        choice(s, mut v, "repo_side", ["here=On this machine", "forge=On the Forge"])
+        if s.choice_of("repo_side", "here") == "forge" {
+            draw_forge(s, mut v)
+            return
+        }
+        v.row("all_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            act(mut v, "pull_all", "Pull all", t, Op.Start { what: Start.PullAll })
+            push_button(s, mut v, "", "Push all Blood repos")
+            note(mut v, "all_note", "Push all takes the message and the switches of the pane on the right.", t)
+        }
         poraui.search_field(
             mut v,
             "repo_search",
@@ -84,7 +176,7 @@ pub fn draw_repos(s: Model, mut v: ui.View<Msg>) {
                 }
             }
             poraui.card(mut v, "repo_detail", t, poraui.Card { width: .Fill, padding: 14.0, gap: 10.0 }) { mut v =>
-                repo_detail(s.clone(), mut v)
+                repo_detail(s, mut v)
             }
         }
     }

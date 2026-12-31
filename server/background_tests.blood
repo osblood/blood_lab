@@ -1,0 +1,31 @@
+namespace lab
+
+test "background: a build with every option is the command that a person would type" {
+    let r = lab.build.BuildStartReq { names: ["hboard", "hdocs"], install: true, restart: true, fast: true, pull: true, run_tests: true, release: true, repair: 20 }
+    assert build_words(r) == ["build", "--install", "--restart", "--fast", "--pull", "--test", "--release", "--fix", "hboard,hdocs"]
+    // Without names it is all, and a check builds and installs nothing.
+    assert build_words(lab.build.BuildStartReq { check_only: true, install: true, restart: true, repair: 5 }) == ["build", "--check", "--repair", "--all"]
+}
+
+test "background: a push takes any message, and no name is all" {
+    assert push_words(lab.repo.RepoPushReq { name: "blood_lab", message: "--force is it's own", dry_run: true }) == ["repo", "push", "--dry-run", "--message=--force is it's own", "blood_lab"]
+    assert push_words(lab.repo.RepoPushReq { hotfix: true, branch: "main" }) == ["repo", "push", "--hotfix", "--all", "--branch=main"]
+}
+
+test "background: a new repo is private unless it is asked to be public" {
+    assert new_words(lab.repo.RepoNewReq { repo: "org/x" }) == ["repo", "new", "--private", "org/x"]
+    assert new_words(lab.repo.RepoNewReq { repo: "org/x", public: true, description: "d e", branch: "main" }) == ["repo", "new", "--public", "--description=d e", "--branch=main", "org/x"]
+}
+
+test "background: an option is no name" {
+    assert name_trouble(["hboard", "org/name"]) == ""
+    assert name_trouble(["--yes"]) != ""
+    assert name_trouble(["a,--yes"]) != ""
+    assert name_trouble([" "]) != ""
+}
+
+test "a repo is deleted only when its name is given twice" {
+    assert lab.repo.delete_refusal(lab.repo.RepoDeleteReq { repo: "org/x", sure: "org/x" }) == ""
+    assert lab.repo.delete_refusal(lab.repo.RepoDeleteReq { repo: "org/x", sure: "" }) != ""
+    assert lab.repo.delete_refusal(lab.repo.RepoDeleteReq { repo: "x", sure: "x" }) != ""
+}

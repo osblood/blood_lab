@@ -9,7 +9,7 @@ priv fn skills_list_all(paths: lab_core.Paths) -> std.Vec<SkillItem> needs { std
     let res = lab_skills.load_from_roots(roots)
     let out: std.Vec<SkillItem> = []
     for s in res.skills {
-        out.push(SkillItem { name: s.name.clone(), source: s.source.clone(), description: s.description.clone(), tags: s.tags.clone(), technology: s.technology.clone() })
+        out.push(SkillItem { name: s.name.clone(), source: s.source.clone(), description: s.description.clone(), tags: s.tags.clone(), technology: s.technology.clone(), purposes: s.purposes.clone(), links: s.links.clone() })
     }
     out
 }
@@ -43,6 +43,27 @@ pub layer SkillsApi.Live(paths: lab_core.Paths, home: str): SkillsApi needs { st
             stamp: rep.stamp,
             dry_run: rep.dry_run,
         }
+    }
+
+    fn skills_search(req: SkillSearchReq) -> std.Vec<SkillItem> fails { rpcbin.Fault } {
+        let ways: Vec<str> = ["tag", "tech", "purpose"]
+        if !ways.contains(req.by) { fail sk_fault("'${req.by}' is not tag, tech or purpose") }
+        let q = lab_repo.to_lower(req.text.trim())
+        let out: std.Vec<SkillItem> = []
+        for s in skills_list_all(paths)? {
+            let hit = if req.by == "tag" { s.tags.any({ t => lab_repo.to_lower(t) == q }) }
+                else if req.by == "tech" { s.technology.any({ t => lab_repo.to_lower(t) == q }) }
+                else { s.purposes.any({ t => lab_repo.to_lower(t).contains(q) }) }
+            if hit { out.push(s.clone()) }
+        }
+        out
+    }
+
+    fn skill_show(name: str) -> str fails { rpcbin.Fault } {
+        let roots = lab_skills.active_roots(paths.code) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }
+        let res = lab_skills.load_from_roots(roots)
+        if !res.skills.any({ s => s.name == name }) { fail sk_fault("there is no skill '$name'") }
+        lab_skills.expand_includes(res.skills, name, [name.clone()]) catch { lab_skills.SkillsError { text } => fail sk_fault(text) }
     }
 
     fn skills_find(query: str) -> std.Vec<SkillItem> fails { rpcbin.Fault } {

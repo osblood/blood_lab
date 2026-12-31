@@ -1,21 +1,65 @@
-# Build: the Blood apps this Hero builds. Check compiles nothing; Build and install takes minutes and restarts the app.
-component Build(rows: [{}], checking: bool, installing: bool)
-    event check(name: string)
-    event install(name: string)
-    Table rows as t key=t.app search=true
-        Col "App" by=t.app
-            Text t.app mono=true
-        Col "Repo" by=t.repo
-            Text t.repo
-        Col "Server" by=t.server
-            Text t.server mono=true
-        Col "Programs" by=t.binaries
-            Text string(size(t.binaries))
-        Col "" width="260px"
-            Row gap=1 align=center
-                Button "Check" size=sm disabled=checking
-                    on click: emit check(name=t.app)
-                Button "Build and install" size=sm tone=primary disabled=installing
-                    on click: emit install(name=t.app)
-        empty
-            EmptyState "No build targets" icon="play"
+# Build: the Blood apps, with every option of hlab build. It runs in the background.
+use blood_lab.build
+
+component Build()
+    event started(id: string)
+    state picked: [string] = []
+    state other: string = ""
+    state after: string = "restart"
+    state fast: bool = false
+    state pull: bool = false
+    state run_tests: bool = false
+    state release: bool = false
+    state check_only: bool = false
+    state repair: string = "0"
+    state dry: bool = false
+    state asking: bool = false
+    query targets = blood_lab.build.build_list()
+    let typed = other.split(",").map(w, w.trim()).filter(w, w != "")
+    let names = picked + typed
+    let what = names.size() == 0 ? "all apps" : names.join(", ")
+    action build(names: [string]) = call blood_lab.build.build_start(req={names=names, install=(after == "install"), start=(after == "start"), restart=(after == "restart"), fast=fast, pull=pull, run_tests=run_tests, release=release, check_only=check_only, repair=int(repair), dry_run=dry})
+        on ok: emit started(id=result)
+        on err: toast danger err.message
+    Column gap=3 width="fill"
+        LoadError of=targets title="Could not load the apps" method="blood_lab.build.build_list" retry=true
+            on retry: reload targets
+        Card title=("Build " + what)
+            slot actions
+                Button (check_only ? "Check" : dry ? "Say what would be done" : "Build") tone=primary disabled=build.running
+                    on click
+                        if names.size() == 0 && not dry: set asking = true
+                        if names.size() > 0 || dry: build(names=names)
+            Column gap=3
+                Field "Also these" hint="Repos or deployments, with a comma between"
+                    TextInput value<=>other placeholder="core" mono=true
+                Row gap=4 wrap=true align=end
+                    Field "When it is built"
+                        Select ["nothing", "install", "start", "restart"] labels=["Leave it in target/", "Install", "Install and start", "Install and restart"] value<=>after width="200px"
+                    Field "When the code is broken"
+                        Select ["0", "5", "20"] labels=["Stop and say so", "An AI agent repairs it, 5 tries", "An AI agent repairs it, 20 tries"] value<=>repair width="260px"
+                Row gap=4 wrap=true
+                    Switch label="Update the checkout first" value<=>pull
+                    Switch label="Run the tests first" value<=>run_tests
+                    Switch label="Optimized" value<=>release
+                    Switch label="Restart by force" value<=>fast
+                    Switch label="Only check, build nothing" value<=>check_only
+                    Switch label="Only say what would be done" value<=>dry
+                if repair != "0"
+                    Alert "The agent changes the code of the checkout without asking. Nothing is committed." tone="warning"
+        Table targets.?value.orValue([]) as t key=t.app search=true multi=true selection<=>picked
+            Col "App" by=t.app
+                Text t.app mono=true
+            Col "Repo" by=t.repo
+                Text t.repo
+            Col "Service" by=t.service
+                Text t.service mono=true
+            Col "Programs" by=t.binaries.join(" ")
+                Text t.binaries.join(" ") mono=true
+            empty
+                EmptyState "No apps" icon="play"
+        Confirm title="Build all apps?" open=asking verb="Build all" tone="primary" effect="No app is picked, so all of them are built. That can take very long."
+            on cancel: set asking = false
+            on confirm
+                set asking = false
+                build(names=[])

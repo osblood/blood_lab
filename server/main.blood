@@ -38,6 +38,8 @@ priv layer App(paths: lab_core.Paths, home: str): rpcbin.Handler needs { std.sys
             lab.skills.SkillsApi.Live(paths, home),
             lab.repo.RepoApi.Live(paths),
             lab.services.ServicesApi.Live(paths),
+            lab.deployments.DeploymentsApi.Live(paths),
+            lab.tasks.TasksApi.Live(paths),
         } {
             rpc_dispatch(index, who, params)?
         }
@@ -69,7 +71,7 @@ priv fn serve(about: command_line.About) -> u8
         lab.secrets.SecretsApi.Live(paths.clone()),
         lab.build.BuildApi.Live(paths.clone()),
         lab.apps.AppsApi.Live(paths.clone()),
-        lab.tools.ToolsApi.Live,
+        lab.tools.ToolsApi.Live(paths.clone()),
         App(paths, home),
     } { rpcbin.serve_until_told(server, bus, watch) }
 }

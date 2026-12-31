@@ -21,7 +21,7 @@ pub fn draw_skills(s: Model, mut v: ui.View<Msg>) {
                 "Find",
                 t,
                 poraui.Button { variant: .Secondary, size: .Md, icon: .Some(.Search) },
-                Msg.Do { op: Op.SkillsFind { query: s.skill_query.clone() } },
+                Msg.Do { op: s.skill_find() },
             )
             if s.skill_searched {
                 poraui.button(
@@ -34,6 +34,7 @@ pub fn draw_skills(s: Model, mut v: ui.View<Msg>) {
                 )
             }
         }
+        choice(s.clone(), mut v, "skill_by", ["text=Text", "tag=Tag", "tech=Technology", "purpose=Purpose"])
         v.row("sync_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
             poraui.button(
                 mut v,
@@ -52,6 +53,22 @@ pub fn draw_skills(s: Model, mut v: ui.View<Msg>) {
                 Msg.Do { op: Op.SkillsSync { dry_run: false } },
             )
         }
+        if !s.skill_open.is_empty() {
+            poraui.card(mut v, "skill_card", t, poraui.Card { padding: 14.0, gap: 8.0 }) { mut v =>
+                v.row("skill_head", ui.Box { w: .Fill, align: .Center, justify: .SpaceBetween, gap: 8.0 }) { mut v =>
+                    poraui.card_title(mut v, s.skill_open, t)
+                    poraui.button(mut v, "close", "Close", t, poraui.Button { variant: .Ghost, size: .Sm }, Msg.HideSkill)
+                }
+                for i in 0..s.skills.len() {
+                    if s.skills[i].name == s.skill_open {
+                        detail_line(mut v, "tags", "Tags", std.text.join(s.skills[i].tags, ", "), t)
+                        detail_line(mut v, "tech", "Technology", std.text.join(s.skills[i].technology, ", "), t)
+                        detail_line(mut v, "links", "Related", std.text.join(s.skills[i].links, ", "), t)
+                    }
+                }
+                mono_box(mut v, "skill_text", s.skill_text, 360.0, t)
+            }
+        }
         poraui.card(mut v, "skills_card", t, poraui.Card { padding: 14.0, gap: 8.0 }) { mut v =>
             poraui.card_title(
                 mut v,
@@ -67,6 +84,7 @@ pub fn draw_skills(s: Model, mut v: ui.View<Msg>) {
                                 poraui.text(mut v, "name", sk.name.clone(), t, poraui.Text { face: ui.FACE_MEDIUM })
                                 poraui.text(mut v, "desc", sk.description.clone(), t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
                             }
+                            act(mut v, "read", "Read", t, Op.SkillShow { name: sk.name.clone() })
                             poraui.chip(
                                 mut v,
                                 "src",

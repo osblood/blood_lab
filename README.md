@@ -1,6 +1,6 @@
 # blood_lab (`hlab`)
 
-`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.28`**, including a single-binary CLI, a 4-domain `rpc_bin.sock` server (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
+`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.28`**, including a single-binary CLI, an `rpc_bin.sock` server with ten domains (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
 
 ## Quick Install
 
@@ -59,6 +59,23 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 | `hlab apps <list\|names\|clean> [--dry-run]` | The Blood apps here, and what is left of old names |
 | `hlab --server` / `--start` / `--status` / `--meta` | The standard commands of a Hero program |
 | `hlab_ui` | Open the native PoraUI window (never starts the server) |
+
+## Screens
+
+Three screens on the same service, with the same ten tabs: Services, Deployments, Build, Apps, Repos, Skills, Secrets, Tools, System and Tasks. All that the command line does can be done there.
+
+| Screen | Where it is |
+| :--- | :--- |
+| `hlab_ui`, a window of its own | `ui/` |
+| the happ in the Blood Navigator, `hnav` | `services/blood_lab/happs2/lab/` |
+| the happ in the Hero Navigator | `services/blood_lab/happs/lab/`, a copy: `make screens` makes it, `make check-screens` checks both |
+
+- **They need `hlab --start`.** The screens ask the running service, and never start it.
+- **What takes long is a task.** A build, install, update, download, reset, push or clone is started as a job of `hero_proc`, and the Tasks tab shows what it says. It goes on when the screen is closed, and when `hlab` itself is replaced.
+- **What cannot be undone asks first.** To reset, to delete a repo on the Forge or to make one public, its name has to be typed again.
+- **`hlab agent` needs a terminal**, so the System tab gives the line to copy.
+
+A new command goes in the contract (`services/blood_lab/oschemas/`), and then in the happ and in `ui/`. A method that only reads is marked `@readonly` there: without it the Hero Navigator refuses to ask for it.
 
 ## In the place of the Rust `lab`
 

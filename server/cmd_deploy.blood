@@ -20,17 +20,9 @@ priv fn cmd_deployments(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, s
 priv fn all_well(p: lab_core.Paths, names: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let good = true
     for n in names {
-        let (programs, server): (Vec<str>, str) = match lab_build.member(n) {
-            .Some(.App { app }) => (app.binaries.clone(), if app.standby { "" } else { app.server.clone() }),
-            .Some(.Rust { service }) => ([service.name.clone()], service.name.clone()),
-            .Some(.Extra { part }) => (part.binaries.clone(), ""),
-            .None => ([], ""),
-        }
-        let missing = [b.clone() for b in programs if !lab_build.is_program("${p.bin}/$b")]
-        let (fine, text) = if !missing.is_empty() { (false, "not installed: ${std.text.join(missing, " ")}") }
-            else if server == "" { (true, "installed") } else { lab_build.health(p, server) }
-        if !fine { good = false }
-        command_line.say("${if fine { "✓" } else { "✗" }} ${lab_core.pad_right(n, 18)} $text")
+        let w = lab_build.wellness(p, n)
+        if !w.ok { good = false }
+        command_line.say("${if w.ok { "✓" } else { "✗" }} ${lab_core.pad_right(n, 18)} ${w.detail}")
     }
     good
 }

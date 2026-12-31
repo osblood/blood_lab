@@ -60,6 +60,21 @@ priv fn read_secrets(move p: rpcbin.Peer) -> (lab.secrets.SecretStatus, Vec<lab.
     }
 }
 
+priv fn read_deployments(move p: rpcbin.Peer) -> Vec<lab.deployments.Deployment> needs { std.sys.Net } fails { rpcbin.Fault } {
+    provide { lab.deployments.DeploymentsApi.Remote(p) } { lab.deployments.DeploymentsApi.deployment_list()? }
+}
+
+/// The tasks, and what the open one said last.
+priv fn read_tasks(move p: rpcbin.Peer, id: str) -> (Vec<lab.tasks.Task>, str) needs { std.sys.Net } fails { rpcbin.Fault } {
+    provide { lab.tasks.TasksApi.Remote(p) } {
+        let list = lab.tasks.TasksApi.task_list()?
+        let there = false
+        for i in 0..list.len() { if list[i].id == id { there = true } }
+        let log = if there { lab.tasks.TasksApi.task_log(lab.tasks.TaskLogReq { id: id.clone(), lines: 2000 })? } else { "" }
+        (list, log)
+    }
+}
+
 priv fn read_build_apps(move p: rpcbin.Peer) -> (Vec<lab.build.BuildTarget>, Vec<lab.apps.AppItem>) needs { std.sys.Net } fails { rpcbin.Fault } {
     provide { lab.build.BuildApi.Remote(p.clone()), lab.apps.AppsApi.Remote(p) } {
         (lab.build.BuildApi.build_list()?, lab.apps.AppsApi.apps_list()?)
@@ -67,8 +82,13 @@ priv fn read_build_apps(move p: rpcbin.Peer) -> (Vec<lab.build.BuildTarget>, Vec
 }
 
 /// Reads everything the window shows from `hlab`. When it does not answer, the window says so.
-/// The core answers or nothing does; each other part that fails is named in one notice.
 pub fn load(move s: Model) -> Model needs { std.sys.Net } {
+    let c = load_core(move s)
+    if c.online { load_part(move c, "all") } else { c }
+}
+
+/// What must answer for the window to be online. It opens a session when there is none.
+priv fn load_core(move s: Model) -> Model needs { std.sys.Net } {
     let sess: Vec<u8> = s.session.clone()
     let router: rpcbin.Peer = s.router.clone()
     let socket: str = s.socket.clone()
@@ -83,7 +103,7 @@ pub fn load(move s: Model) -> Model needs { std.sys.Net } {
             s.keeps = c.keeps
             s.online = true
             s.offline = ""
-            return load_rest(move s)
+            return s
         }
     }
     s.online = false
@@ -92,30 +112,62 @@ pub fn load(move s: Model) -> Model needs { std.sys.Net } {
     s
 }
 
-/// The parts of the window that are read after the core: each one on its own.
-priv fn load_rest(move s: Model) -> Model needs { std.sys.Net } {
+/// One part of the window, or "all" of them: each one on its own. Those that fail are named in one notice.
+priv fn load_part(move s: Model, part: str) -> Model needs { std.sys.Net } {
     let p = peer(s.session.clone(), s.socket.clone())
     let failed: Vec<str> = []
-    if (try read_repos(p.clone())) is .Ok(v) { s.repos = v } else { failed.push("repositories") }
-    if (try read_skills(p.clone())) is .Ok(v) {
-        s.skills = v.0
-        s.skill_issues = v.1
-    } else { failed.push("skills") }
-    if (try read_secrets(p.clone())) is .Ok(v) {
-        s.secret_status = v.0
-        s.secrets = v.1
-    } else { failed.push("secrets") }
-    if (try read_build_apps(p)) is .Ok(v) {
-        s.build_targets = v.0
-        s.apps = v.1
-    } else { failed.push("build and apps") }
+    let all = part == "all"
+    if all || part == "tasks" {
+        if (try read_tasks(p.clone(), s.task)) is .Ok(v) {
+            s.tasks = v.0
+            s.task_log = v.1
+        } else { failed.push("tasks") }
+    }
+    if all {
+        if (try read_deployments(p.clone())) is .Ok(v) { s.deployments = v } else { failed.push("deployments") }
+    }
+    if all || part == "repos" {
+        if (try read_repos(p.clone())) is .Ok(v) { s.repos = v } else { failed.push("repositories") }
+    }
+    if all || part == "skills" {
+        if (try read_skills(p.clone())) is .Ok(v) {
+            s.skills = v.0
+            s.skill_issues = v.1
+        } else { failed.push("skills") }
+    }
+    if all || part == "secrets" {
+        if (try read_secrets(p.clone())) is .Ok(v) {
+            s.secret_status = v.0
+            s.secrets = v.1
+        } else { failed.push("secrets") }
+    }
+    if all || part == "apps" {
+        if (try read_build_apps(p)) is .Ok(v) {
+            s.build_targets = v.0
+            s.apps = v.1
+        } else { failed.push("build and apps") }
+    }
     if !failed.is_empty() && !(s.notice is .Some(_)) {
         s.notice = .Some(Notice { title: "hlab did not answer for ${std.text.join(failed, ", ")}", color: .Warning })
     }
     s
 }
 
-/// Makes the RPC call the window asked for, then reads the state again. A failure is a notice.
+/// What a call can have changed, to be read again after it.
+priv fn part_of(op: Op) -> str {
+    match op {
+        .Refresh => "all",
+        .ServiceCtl { .. } => "core", .ServiceKill { .. } => "core", .KeepSet { .. } => "core", .KeepClear { .. } => "core",
+        .RepoPull { .. } => "repos", .RepoCommit { .. } => "repos", .RepoSwitch { .. } => "repos",
+        .SkillsSync { .. } => "skills",
+        .SecretSet { .. } => "secrets", .SecretDelete { .. } => "secrets",
+        .AppsClean { .. } => "apps",
+        .Start { .. } => "tasks", .TaskShow { .. } => "tasks", .TaskStop { .. } => "tasks", .TaskClean => "tasks", .Poll => "tasks",
+        _ => "",
+    }
+}
+
+/// Makes the RPC call the window asked for, then reads again what it can have changed. A failure is a notice.
 pub fn perform(move s: Model) -> Model needs { std.sys.Net } {
     let pending = s.pending.clone()
     let t = s
@@ -125,16 +177,26 @@ pub fn perform(move s: Model) -> Model needs { std.sys.Net } {
         .None => return t,
     }
     if !t.online { return load(move t) }
-    let done = run(move t, op)
-    load(move done)
+    let part = part_of(op)
+    let poll = op is .Poll
+    let ran = t.busy()
+    let (done, good) = run(move t, op)
+    // After a refusal only the core is read: it says whether hlab is still there.
+    if !good || part == "core" { return load_core(move done) }
+    if part == "" { return done }
+    if part == "all" { return load(move done) }
+    let seen = load_part(move done, part)
+    // hlab may be the one that was just replaced: then a new session is opened at the next look.
+    if poll && ran > 0 && seen.busy() == 0 { load(move seen) } else { seen }
 }
 
-/// The call one queued action makes. Its answer goes into the state; a failure of the service is a notice.
-priv fn run(move t: Model, move op: Op) -> Model needs { std.sys.Net } {
+/// The call one queued action makes. Its answer goes into the state; a failure of the service is a notice, and false.
+priv fn run(move t: Model, move op: Op) -> (Model, bool) needs { std.sys.Net } {
     let session: Vec<u8> = t.session.clone()
     let socket: str = t.socket.clone()
     let p = peer(session, socket)
     let s = t
+    let good = true
     let note: Option<Notice> = try {
         provide {
             lab.services.ServicesApi.Remote(p.clone()),
@@ -144,22 +206,24 @@ priv fn run(move t: Model, move op: Op) -> Model needs { std.sys.Net } {
             lab.build.BuildApi.Remote(p.clone()),
             lab.apps.AppsApi.Remote(p.clone()),
             lab.tools.ToolsApi.Remote(p.clone()),
-            lab.system.SystemApi.Remote(p),
+            lab.system.SystemApi.Remote(p.clone()),
+            lab.deployments.DeploymentsApi.Remote(p.clone()),
+            lab.tasks.TasksApi.Remote(p),
         } {
             call(mut s, op)?
         }
     } catch {
-        rpcbin.Fault { text, .. } => .Some(Notice { title: "hlab did not do it", detail: text.clone(), color: .Danger }),
+        rpcbin.Fault { text, .. } => { good = false; .Some(Notice { title: "hlab did not do it", detail: text.clone(), color: .Danger }) },
     }
     if note is .Some(_) { s.notice = note }
-    s
+    (s, good)
 }
 
 /// The calls, one per operation. Secret values are kept in the state only when they were asked for,
 /// and never go into a notice.
 priv fn call(mut t: Model, move op: Op) -> Option<Notice> needs {
     lab.services.ServicesApi, lab.repo.RepoApi, lab.skills.SkillsApi, lab.secrets.SecretsApi,
-    lab.build.BuildApi, lab.apps.AppsApi, lab.tools.ToolsApi, lab.system.SystemApi,
+    lab.build.BuildApi, lab.apps.AppsApi, lab.tools.ToolsApi, lab.system.SystemApi, lab.deployments.DeploymentsApi, lab.tasks.TasksApi,
 } fails { rpcbin.Fault } {
     match op {
         .Refresh => .None,
@@ -215,13 +279,50 @@ priv fn call(mut t: Model, move op: Op) -> Option<Notice> needs {
             t.commit_message = ""
             Option.Some(Notice { title: "Committed ${name}", detail: commit, color: .Success })
         },
-        .RepoPush { name } => {
-            let out = lab.repo.RepoApi.repo_push(name)?
-            Option.Some(Notice { title: "Pushed ${name}", detail: out, color: .Success })
+        .RepoSwitch { req } => {
+            let name = req.name.clone()
+            let now = lab.repo.RepoApi.repo_switch(req)?
+            t.form.insert("branch", "")
+            t.branches = lab.repo.RepoApi.repo_branches(name)?
+            Option.Some(Notice { title: "$name is on $now", color: .Success })
+        },
+        .RepoInfo { name } => {
+            t.repo_info = Option.Some(lab.repo.RepoApi.repo_info(name)?)
+            .None
+        },
+        .RepoFind { text, org } => {
+            t.found = lab.repo.RepoApi.repo_find(lab.repo.RepoFindReq { text: text.trim().clone(), org: org.trim().clone(), limit: 100 })?
+            t.searched = true
+            .None
+        },
+        .RepoVisibility { repo, public } => {
+            let sure = if public { repo.clone() } else { "" }
+            let now = lab.repo.RepoApi.repo_visibility(lab.repo.RepoVisibilityReq { repo, public, sure })?
+            for i in 0..t.found.len() { if t.found[i].full_name == now.full_name { t.found[i].private = now.private } }
+            t.form.insert("forge_sure", "")
+            Option.Some(Notice { title: "${now.full_name} is ${if now.private { "private" } else { "public" }}", color: .Success })
+        },
+        .RepoDelete { repo } => {
+            let _ = lab.repo.RepoApi.repo_delete(lab.repo.RepoDeleteReq { repo: repo.clone(), sure: repo.clone() })?
+            let kept: Vec<lab.repo.ForgeRepo> = []
+            for i in 0..t.found.len() { if t.found[i].full_name != repo { kept.push(t.found[i].clone()) } }
+            t.found = kept
+            t.form.insert("forge_sure", "")
+            Option.Some(Notice { title: "$repo is deleted on the Forge", color: .Warning })
         },
         .SkillsFind { query } => {
             t.skill_hits = lab.skills.SkillsApi.skills_find(query)?
             t.skill_searched = true
+            .None
+        },
+        .SkillsSearch { by, text } => {
+            t.skill_hits = lab.skills.SkillsApi.skills_search(lab.skills.SkillSearchReq { by, text: text.trim().clone() })?
+            t.skill_searched = true
+            .None
+        },
+        .SkillShow { name } => {
+            t.skill_text = lab.skills.SkillsApi.skill_show(name)?
+            t.skill_open = name
             .None
         },
         .SkillsSync { dry_run } => {
@@ -239,8 +340,8 @@ priv fn call(mut t: Model, move op: Op) -> Option<Notice> needs {
             t.revealed_value = v.value
             .None
         },
-        .SecretSet { key, value, description, tags } => {
-            let saved = lab.secrets.SecretsApi.secrets_set(lab.secrets.SecretSetReq { key: key.clone(), value, description, tags })?
+        .SecretSet { key, value, description, tags, is_new } => {
+            let saved = lab.secrets.SecretsApi.secrets_set(lab.secrets.SecretSetReq { key: key.clone(), value, description, tags, is_new })?
             t.secret_value = ""
             t.secret_key = ""
             t.secret_description = ""
@@ -263,19 +364,42 @@ priv fn call(mut t: Model, move op: Op) -> Option<Notice> needs {
             t.unlock_code = lab.secrets.SecretsApi.secrets_unlock_code()?
             .None
         },
-        .BuildRun { req } => {
-            let res = lab.build.BuildApi.build_run(req)?
-            t.build_lines = res.lines
-            t.build_ok = res.ok
-            t.build_ran = true
-            Option.Some(Notice {
-                title: if res.ok { "Build finished" } else { "Build had failures" },
-                detail: "see the lines below",
-                color: if res.ok { .Success } else { .Danger },
-            })
+        .DeploymentStatus { name } => {
+            t.members = lab.deployments.DeploymentsApi.deployment_status(name)?
+            t.members_of = name
+            .None
         },
-        .AppsClean { dry } => {
-            let lines = lab.apps.AppsApi.apps_clean(lab.apps.CleanRequest { names: [], dry })?
+        .Start { what } => {
+            t.task = match what {
+                .Install { req } => lab.deployments.DeploymentsApi.install_start(req)?,
+                .Update { req } => lab.deployments.DeploymentsApi.update_start(req)?,
+                .Download { req } => lab.deployments.DeploymentsApi.download_start(req)?,
+                .Reset { req } => lab.deployments.DeploymentsApi.reset_start(req)?,
+                .ServiceSet { req } => lab.services.ServicesApi.service_set_start(req)?,
+                .Build { req } => lab.build.BuildApi.build_start(req)?,
+                .Push { req } => lab.repo.RepoApi.repo_push_start(req)?,
+                .PullAll => lab.repo.RepoApi.repo_pull_start("")?,
+                .Clone { repo } => lab.repo.RepoApi.repo_clone_start(repo.trim().clone())?,
+                .NewRepo { req } => lab.repo.RepoApi.repo_new_start(req)?,
+                .Init { dry_run } => lab.system.SystemApi.init_start(dry_run)?,
+            }
+            t.form.insert("reset_sure", "")
+            t.tab = TAB_TASKS
+            .None
+        },
+        .TaskShow { id } => { t.task = id; .None },
+        .TaskStop { id } => {
+            let done = lab.tasks.TasksApi.task_stop(id)?
+            Option.Some(Notice { title: if done { "The task is stopped" } else { "The task was at its end already" }, color: .Warning })
+        },
+        .TaskClean => {
+            let n = lab.tasks.TasksApi.task_clean()?
+            t.task = ""
+            Option.Some(Notice { title: "$n task(s) forgotten", color: .Success })
+        },
+        .Poll => .None,
+        .AppsClean { names, dry } => {
+            let lines = lab.apps.AppsApi.apps_clean(lab.apps.CleanRequest { names, dry })?
             let count = lines.len()
             t.clean_lines = lines
             t.clean_dry = dry
@@ -302,10 +426,14 @@ priv fn call(mut t: Model, move op: Op) -> Option<Notice> needs {
     }
 }
 
-/// One message of the live window: the pure change, then the call it asks for.
+/// One message of the live window: the pure change, then the call it asks for. While a task runs it looks again every 2 seconds.
 priv fn step(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } {
     apply_pure(mut s, msg, mut cmds)
     s = perform(move s)
+    if s.busy() > 0 && !s.ticking {
+        s.ticking = true
+        cmds.after(std.time.seconds(2), Msg.Tick)
+    }
 }
 
 pub fn main() -> u8 {

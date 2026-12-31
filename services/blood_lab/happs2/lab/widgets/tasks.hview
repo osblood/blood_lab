@@ -1,0 +1,61 @@
+# Tasks: what hlab does in the background, and what each of them says. hero_proc runs them: closing this window stops nothing.
+use blood_lab.tasks
+
+component Tasks()
+    bind task: string = ""
+    query tasks = blood_lab.tasks.task_list()
+        refresh every 3s
+    query log = blood_lab.tasks.task_log(req={id=task, lines=2000})
+        when task != ""
+        refresh every 3s
+    let rows = tasks.?value.orValue([])
+    let shown = rows.filter(t, t.id == task)
+    action stop(id: string) = call blood_lab.tasks.task_stop(id=id)
+        confirm "Stop this task? What it did already stays done."
+        on ok
+            reload tasks
+            toast (result ? "It is stopped" : "It was at its end already")
+        on err: toast danger err.message
+    action clean = call blood_lab.tasks.task_clean()
+        on ok
+            set task = ""
+            reload tasks
+            toast success (string(result) + " forgotten")
+        on err: toast danger err.message
+    Column gap=3 width="fill"
+        Row gap=2 align=center
+            Heading "Tasks"
+            Button "Forget what is done" size=sm disabled=(clean.running || rows.filter(t, !t.running).size() == 0)
+                on click: clean()
+        LoadError of=tasks title="Could not load the tasks" method="blood_lab.tasks.task_list" retry=true
+            on retry: reload tasks
+        for t in shown key t.id
+            Card title=t.command
+                slot actions
+                    Row gap=2 align=center
+                        Badge t.state tone=(t.state == "succeeded" ? "success" : t.running ? "warning" : "danger")
+                        if t.running
+                            Button "Stop" size=sm tone=danger disabled=stop.running
+                                on click: stop(id=t.id)
+                Column gap=2
+                    if t.error != ""
+                        Alert t.error tone="danger"
+                    LoadError of=log title="Could not read what it says" method="blood_lab.tasks.task_log"
+                    LogView text=log.?value.orValue("") height=380 empty=(t.running ? "It said nothing yet" : "It said nothing")
+        Table rows as t key=t.id selected=task search=true
+            on select: set task = key
+            Col "Command" by=t.command
+                Text t.command mono=true
+            Col "State" by=t.state filter=true
+                Badge t.state tone=(t.state == "succeeded" ? "success" : t.running ? "warning" : "danger")
+            Col "Started" by=t.started
+                if t.started > 0
+                    Ago int(t.started)
+            Col "Took" by=(t.finished > 0 ? int(t.finished) - int(t.started) : 0)
+                if t.finished > 0
+                    Duration (int(t.finished) - int(t.started))
+            Col "" width="90px"
+                Button "Show" size=sm
+                    on click: set task = t.id
+            empty
+                EmptyState "Nothing was started yet. Builds, installs, downloads, clones and pushes show here." icon="terminal"

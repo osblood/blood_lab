@@ -1,7 +1,7 @@
 /// Implementation of `blood_lab.system.SystemApi`.
 namespace lab.system
 
-pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi needs { std.sys.Fs } {
+pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi needs { std.sys.Fs, std.sys.Net } {
     fn info() -> LabInfo fails { rpcbin.Fault } {
         LabInfo {
             name: lab.NAME,
@@ -25,6 +25,10 @@ pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi needs { std.sys.Fs } 
 
     fn path_exports(shell: str) -> str fails { rpcbin.Fault } {
         lab_core.render_path_exports(paths, shell) catch { lab_core.CoreError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
+    }
+
+    fn init_start(dry_run: bool) -> str fails { rpcbin.Fault } {
+        lab.in_background(paths, [], lab.words_of(["init"], [("--dry-run", dry_run)], []))?
     }
 
     fn cd_target(query: str) -> str fails { rpcbin.Fault } {

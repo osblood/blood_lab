@@ -11,6 +11,22 @@ priv fn to_keep(k: lab_services.KeepEntry) -> KeepItem {
 
 priv fn svc_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
 
+/// As `hlab service NAME VERB`: a Blood program tells hero_proc itself how to run it, so it also starts when it is not
+/// known there yet.
+priv fn act(paths: lab_core.Paths, name: str, verb: str) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process } fails { rpcbin.Fault } {
+    if lab_build.resolve_blood_app(name) is .Some(a) && a.server != "" && !lab_build.is_from_rust(paths, a.server) {
+        let bin = "${paths.bin}/${a.server}"
+        if !lab_build.is_program(bin) { fail svc_fault("${a.server} is not installed: install ${a.app} first") }
+        let out = std.sys.Process.run_status(std.sys.Command { args: ["--$verb"], timeout_ns: 120_000_000_000, ..std.sys.command(bin) }) catch { std.sys.IoError { kind, .. } => fail svc_fault("cannot run $bin: $kind") }
+        if out.status is .Code(0) { return true }
+        fail svc_fault("${out.stderr}${out.stdout}".trim())
+    }
+    provide { std.sys.Unix.Live } {
+        let _ = lab_services.service_action(paths, lab_build.proc_name(name), verb) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
+    }
+    true
+}
+
 pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
     fn service_list() -> std.Vec<ServiceItem> fails { rpcbin.Fault } {
         let items = provide { std.sys.Unix.Live } {
@@ -28,26 +44,11 @@ pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.F
         to_svc(s)
     }
 
-    fn service_start(name: str) -> bool fails { rpcbin.Fault } {
-        provide { std.sys.Unix.Live } {
-            let _ = lab_services.service_action(paths, lab_build.proc_name(name), "start") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
-        }
-        true
-    }
+    fn service_start(name: str) -> bool fails { rpcbin.Fault } { act(paths, name, "start")? }
 
-    fn service_stop(name: str) -> bool fails { rpcbin.Fault } {
-        provide { std.sys.Unix.Live } {
-            let _ = lab_services.service_action(paths, lab_build.proc_name(name), "stop") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
-        }
-        true
-    }
+    fn service_stop(name: str) -> bool fails { rpcbin.Fault } { act(paths, name, "stop")? }
 
-    fn service_restart(name: str) -> bool fails { rpcbin.Fault } {
-        provide { std.sys.Unix.Live } {
-            let _ = lab_services.service_action(paths, lab_build.proc_name(name), "restart") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
-        }
-        true
-    }
+    fn service_restart(name: str) -> bool fails { rpcbin.Fault } { act(paths, name, "restart")? }
 
     fn keep_list() -> std.Vec<KeepItem> fails { rpcbin.Fault } {
         let ks = lab_services.load_keeps(lab_services.keeps_file(paths)) catch { lab_services.ServicesError { text } => fail svc_fault(text) }
@@ -72,6 +73,13 @@ pub layer ServicesApi.Live(paths: lab_core.Paths): ServicesApi needs { std.sys.F
             let _ = lab_services.service_action(paths, lab_build.proc_name(name), "kill") catch { lab_services.ServicesError { text } => fail svc_fault(text) }
         }
         true
+    }
+
+    fn service_set_start(req: ServiceSetReq) -> str fails { rpcbin.Fault } {
+        let verbs: Vec<str> = ["start", "stop", "restart"]
+        if !verbs.contains(req.verb) { fail svc_fault("'${req.verb}' is not start, stop or restart") }
+        if req.names.is_empty() { fail svc_fault("${req.verb} what? Name a service or a deployment") }
+        lab.in_background(paths, req.names, ["service", std.text.join(req.names, ","), req.verb.clone()])?
     }
 
     fn service_logs(req: ServiceLogsReq) -> str fails { rpcbin.Fault } {

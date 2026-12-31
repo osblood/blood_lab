@@ -23,8 +23,9 @@ service SystemService {
   version:     "0.1.0"
   description: "blood_lab system info, derived Hero workstation paths, and shell helpers."
 
-  info() -> LabInfo                             # Return service name, version, commit, and Blood toolchain version.
-  paths() -> LabPaths                           # Return the derived $HOME/hero workstation paths.
-  path_exports(shell: str) -> str               # The shell lines that export the Hero paths: bash, zsh or sh.
-  cd_target(query: str) -> str                  # The path of the local repo that best matches the query; "" when none.
+  info() -> LabInfo @readonly  # Return service name, version, commit, and Blood toolchain version.
+  paths() -> LabPaths @readonly  # Return the derived $HOME/hero workstation paths.
+  path_exports(shell: str) -> str @readonly  # The shell lines that export the Hero paths: bash, zsh or sh.
+  init_start(dry_run: bool) -> str              # Set up this machine: folders, skills, old program names; returns the task.
+  cd_target(query: str) -> str @readonly  # The path of the local repo that best matches the query; "" when none.
 }

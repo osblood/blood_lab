@@ -17,7 +17,7 @@ priv fn flags_of(req: BuildRequest) -> Vec<str> {
     f
 }
 
-pub layer BuildApi.Live(paths: lab_core.Paths): BuildApi needs { std.sys.Process } {
+pub layer BuildApi.Live(paths: lab_core.Paths): BuildApi needs { std.sys.Process, std.sys.Net } {
     fn build_list() -> std.Vec<BuildTarget> fails { rpcbin.Fault } {
         let out: std.Vec<BuildTarget> = []
         for a in lab_build.known_blood_apps() {
@@ -54,5 +54,9 @@ pub layer BuildApi.Live(paths: lab_core.Paths): BuildApi needs { std.sys.Process
             lines.push(BuildLine { app: n.clone(), ok, message: text, binaries: bins })
         }
         BuildResult { lines, ok: all_ok }
+    }
+
+    fn build_start(req: BuildStartReq) -> str fails { rpcbin.Fault } {
+        lab.in_background(paths, req.names, lab.build_words(req))?
     }
 }

@@ -18,6 +18,20 @@ BuildRequest = {
   pull: bool        # update the checkout first
 }
 
+BuildStartReq = {
+  names: [str]      # apps, repos or deployments; empty = all apps
+  install: bool     # also put the programs in ~/hero/bin
+  start: bool       # install, and start what does not run
+  restart: bool     # install, and restart
+  fast: bool        # with restart: kill it, do not wait until it ends well
+  pull: bool        # update the checkout first
+  run_tests: bool   # first; when they fail nothing is installed
+  release: bool     # optimized
+  check_only: bool  # types, lint and tests, no build
+  repair: u64       # 0 = no; else an AI agent may change the code when it does not build: 5 or 20 attempts
+  dry_run: bool     # only say what would be done
+}
+
 BuildLine = {
   app: str
   ok: bool
@@ -34,6 +48,7 @@ service BuildService {
   version:     "0.1.0"
   description: "Build the Blood apps of this Hero, install them, and restart the ones that run."
 
-  build_list() -> [BuildTarget]              # The apps that blood_lab knows how to build.
-  build_run(req: BuildRequest) -> BuildResult # Build, test and install them. Takes minutes.
+  build_list() -> [BuildTarget] @readonly  # The apps that blood_lab knows how to build.
+  build_run(req: BuildRequest) -> BuildResult # Build, test and install them, and wait for it. Takes minutes.
+  build_start(req: BuildStartReq) -> str     # The same in the background, with all options of hlab build; returns the task.
 }

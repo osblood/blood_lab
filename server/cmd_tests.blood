@@ -21,8 +21,8 @@ test "each command has help" {
 }
 
 test "a repo becomes public only when it is named in full and with --yes" {
-    assert visibility_refusal("a/b", true, false, true) == "" && visibility_refusal("a/b", false, true, false) == ""
-    assert visibility_refusal("a/b", true, false, false).contains("--yes")
-    assert visibility_refusal("a/b", false, false, true) != "" && visibility_refusal("a/b", true, true, true) != ""
-    for name in ["b", "a/", "/b", "a/b/c", "."] { assert visibility_refusal(name, true, false, true) == "needs ORG/NAME" }
+    assert visibility_refusal("a/b", Visibility { public: true, private: false, yes: true }) == "" && visibility_refusal("a/b", Visibility { public: false, private: true, yes: false }) == ""
+    assert visibility_refusal("a/b", Visibility { public: true, private: false, yes: false }).contains("--yes")
+    assert visibility_refusal("a/b", Visibility { public: false, private: false, yes: true }) != "" && visibility_refusal("a/b", Visibility { public: true, private: true, yes: true }) != ""
+    for name in ["b", "a/", "/b", "a/b/c", "."] { assert visibility_refusal(name, Visibility { public: true, private: false, yes: true }) == "needs ORG/NAME" }
 }

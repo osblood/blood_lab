@@ -1,0 +1,53 @@
+# blood_lab.deployments — named sets of apps: what is in them, is it here and well, and get, renew or remove it.
+
+Deployment = {
+  name: str
+  about: str
+  extends: str       # it also has all of this one; "" = none
+  members: [str]     # all, with those of the one it extends, in the order they are started
+  usual: bool        # the one that is taken when no name is given
+}
+
+MemberState = {
+  name: str
+  kind: str          # "app", "service" or "part"
+  installed: bool
+  ok: bool           # it is here, and its service says that it is well
+  detail: str        # what it says, or what is missing
+}
+
+InstallReq = {
+  names: [str]       # deployments and apps; empty = the usual one
+  pull: bool         # update the checkouts first
+  no_start: bool     # start nothing that does not run
+  dry_run: bool      # only say what would be done
+}
+
+UpdateReq = {
+  names: [str]       # empty = all that is installed
+  no_self: bool      # not hlab and the libraries
+  dry_run: bool
+}
+
+DownloadReq = {
+  names: [str]
+  newest: bool       # those of the last commit, and wait until they are built
+  no_start: bool
+}
+
+ResetReq = {
+  names: [str]       # empty = all apps but hlab
+  yes: bool          # false: only say what would go
+}
+
+service DeploymentsService {
+  version:     "0.1.0"
+  description: "Deployments of this Hero: which there are, whether they are well, and install, update, download and reset."
+
+  deployment_list() -> [Deployment] @readonly  # The named sets of apps.
+  deployment_status(name: str) -> [MemberState] @readonly  # Is each member here, and does it say that it is well? Takes seconds.
+  install_start(req: InstallReq) -> str            # Get, build, install and start them; returns the task.
+  update_start(req: UpdateReq) -> str              # Build and install what has something new; returns the task.
+  download_start(req: DownloadReq) -> str          # Get the built programs from the build master; returns the task.
+  reset_start(req: ResetReq) -> str                # Take the apps away, data stays; returns the task.
+}

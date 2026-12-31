@@ -1,0 +1,77 @@
+# Skills: those of hero_skills and blood_skills: find and read them, what is wrong with them, and the sync to the agents.
+use blood_lab.skills
+
+component Skills()
+    state how: string = "all"
+    state text: string = ""
+    state open: string = ""
+    state plan: string = ""
+    query all = blood_lab.skills.skills_list()
+    query checked = blood_lab.skills.skills_validate()
+    query found = blood_lab.skills.skills_find(query=text.trim())
+        when how == "text" && text.trim() != ""
+        debounce 300ms
+    query tagged = blood_lab.skills.skills_search(req={by=how, text=text.trim()})
+        when (how == "tag" || how == "tech" || how == "purpose") && text.trim() != ""
+        debounce 300ms
+    query body = blood_lab.skills.skill_show(name=open)
+        when open != ""
+    let idle = how == "all" || text.trim() == ""
+    let rows = idle ? all.?value.orValue([]) : how == "text" ? found.?value.orValue([]) : tagged.?value.orValue([])
+    let one = all.?value.orValue([]).filter(s, s.name == open)
+    let issues = checked.?value.?issues.orValue([])
+    action sync(dry: bool) = call blood_lab.skills.skills_sync(dry_run=dry)
+        on ok
+            set plan = (result.dry_run ? "Would install " : "Installed ") + string(result.total_skills) + " skills: " + string(result.written_claude) + " for Claude and " + string(result.written_agy) + " for AGY change, " + string(result.removed_stale) + " old ones go"
+            reload all
+            reload checked
+            toast success (result.dry_run ? "Nothing is changed" : "The skills are installed")
+        on err: toast danger err.message
+    Column gap=3 width="fill"
+        Row gap=2 align=center wrap=true
+            Badge (checked.loading ? "checking" : issues.size() == 0 ? "all in order" : string(issues.size()) + " problems") tone=(checked.loading ? "neutral" : issues.size() == 0 ? "success" : "warning")
+            Button "Check again" size=sm disabled=checked.loading
+                on click: reload checked
+            Button "What would be installed?" size=sm disabled=sync.running
+                on click: sync(dry=true)
+            Button "Install the skills" size=sm tone=primary disabled=sync.running
+                on click: sync(dry=false)
+            Note plan
+        LoadError of=all title="Could not load the skills" method="blood_lab.skills.skills_list" retry=true
+            on retry: reload all
+        if issues.size() > 0
+            Card title="Problems"
+                for i in issues key i max 200
+                    Text i tone=warn
+        for s in one key s.name
+            Card title=s.name
+                slot actions
+                    Row gap=2 align=center
+                        CopyButton body.?value.orValue("") size=sm
+                        Button "Close" size=sm
+                            on click: set open = ""
+                Column gap=2
+                    Text s.description tone=mut
+                    KeyValue [["From", s.source], ["Tags", s.tags.join(", ")], ["Technology", s.technology.join(", ")], ["Related", s.links.join(", ")]]
+                    LoadError of=body title="Could not read the skill" method="blood_lab.skills.skill_show"
+                    Markdown body.?value.orValue("")
+        Row gap=2 align=end wrap=true
+            Field "Find by"
+                Segmented options=["all", "text", "tag", "tech", "purpose"] labels=["Everything", "Text", "Tag", "Technology", "Purpose"] value<=>how
+            if how != "all"
+                TextInput value<=>text placeholder="What to find" find=true
+        Table rows as s key=s.name search=idle selected=open
+            on select: set open = key
+            Col "Name" by=s.name
+                Text s.name mono=true
+            Col "From" by=s.source filter=true
+                Text s.source
+            Col "Description" by=s.description
+                Text s.description tone=mut
+            Col "Tags" by=s.tags.join(" ")
+                Text s.tags.join(" ") size=12
+            Col "" width="90px"
+                Button "Read" size=sm
+                    on click: set open = s.name
+            empty
+                EmptyState "No skill found" icon="sparkles"

@@ -1,0 +1,153 @@
+# Services: what hero_proc runs, its log, and the keeps: the commit a repo is held at.
+use blood_lab.services
+
+component Services()
+    state show: string = "all"
+    state log_of: string = ""
+    state lines: string = "200"
+    state ask: string = ""
+    state ask_verb: string = ""
+    state k_service: string = ""
+    state k_commit: string = ""
+    state k_note: string = ""
+    state k_open: bool = false
+    query services = blood_lab.services.service_list()
+        refresh every 10s
+    query keeps = blood_lab.services.keep_list()
+    query log = blood_lab.services.service_logs(req={name=log_of, lines=int(lines)})
+        when log_of != ""
+        refresh every 5s
+    let all = services.?value.orValue([])
+    let running = all.filter(s, s.state == "running")
+    let failed = all.filter(s, s.state == "failed")
+    let shown = show == "running" ? running : show == "failed" ? failed : show == "stopped" ? all.filter(s, s.state != "running" && s.state != "failed") : all
+    action start(name: string) = call blood_lab.services.service_start(name=name)
+        on ok
+            reload services
+            toast success ("Started " + name)
+        on err: toast danger err.message
+    action stop(name: string) = call blood_lab.services.service_stop(name=name)
+        on ok
+            reload services
+            toast success ("Stopped " + name)
+        on err: toast danger err.message
+    action restart(name: string) = call blood_lab.services.service_restart(name=name)
+        on ok
+            reload services
+            toast success ("Restarted " + name)
+        on err: toast danger err.message
+    action kill(name: string) = call blood_lab.services.service_kill(name=name)
+        on ok
+            reload services
+            toast warning ("Killed " + name)
+        on err: toast danger err.message
+    action keep(service: string, commit: string, note: string) = call blood_lab.services.keep_set(req={service=service, commit=commit, note=note})
+        on ok
+            set k_open = false
+            reload keeps
+            toast success ("Kept " + service + " at " + commit)
+        on err: toast danger err.message
+    action unkeep(service: string) = call blood_lab.services.keep_clear(service=service)
+        confirm "Let updates change this one again?"
+        on ok
+            reload keeps
+            toast success "It is not kept any more"
+        on err: toast danger err.message
+    Column gap=3 width="fill"
+        LoadError of=services title="Could not load the services" method="blood_lab.services.service_list" retry=true
+            on retry: reload services
+        Dashboard columns=4
+            StatCard label="Running" value=(string(running.size()) + " of " + string(all.size())) tone="success"
+            StatCard label="Stopped" value=string(all.size() - running.size() - failed.size())
+            StatCard label="Failed" value=string(failed.size()) tone=(failed.size() > 0 ? "danger" : "success")
+            StatCard label="Kept at a commit" value=string(keeps.?value.orValue([]).size())
+        Segmented options=["all", "running", "stopped", "failed"] labels=["All", "Running", "Stopped", "Failed"] value<=>show
+        Table shown as s key=s.name search=true
+            Col "Name" by=s.name
+                Text s.name mono=true
+            Col "State" by=s.state
+                Badge s.state tone=(s.state == "running" ? "success" : s.state == "failed" ? "danger" : "neutral")
+            Col "Restarts" by=s.restarts align=right
+                Text string(s.restarts)
+            Col "Last exit" by=s.exit_code align=right
+                Text string(s.exit_code)
+            Col "Error" by=s.error
+                Text s.error tone=danger
+            Col "" width="330px"
+                Row gap=1 align=center
+                    if s.state == "running"
+                        Button "Restart" size=sm disabled=restart.running
+                            on click
+                                set ask = s.name
+                                set ask_verb = "Restart"
+                        Button "Stop" size=sm disabled=stop.running
+                            on click
+                                set ask = s.name
+                                set ask_verb = "Stop"
+                        Button "Kill" size=sm tone=danger disabled=kill.running
+                            on click
+                                set ask = s.name
+                                set ask_verb = "Kill"
+                    else
+                        Button "Start" size=sm tone=primary disabled=start.running
+                            on click: start(name=s.name)
+                    Button "Log" size=sm
+                        on click: set log_of = s.name
+                    Button "Keep" size=sm
+                        on click
+                            set k_service = s.name
+                            set k_commit = ""
+                            set k_note = ""
+                            set k_open = true
+            empty
+                EmptyState "No service in this list" icon="server"
+        if log_of != ""
+            Card title=("Log of " + log_of)
+                slot actions
+                    Row gap=2 align=center
+                        Select ["50", "200", "1000", "5000"] labels=["50 lines", "200 lines", "1000 lines", "5000 lines"] value<=>lines width="130px"
+                        Button "Close" size=sm
+                            on click: set log_of = ""
+                LoadError of=log title="Could not read the log" method="blood_lab.services.service_logs"
+                LogView text=log.?value.orValue("") height=360
+        Card title="Kept at a commit"
+            slot actions
+                Button "Keep a repo" size=sm
+                    on click
+                        set k_service = ""
+                        set k_commit = ""
+                        set k_note = ""
+                        set k_open = true
+            Note "lab and hlab do not update what stands here."
+            LoadError of=keeps title="Could not load the list" method="blood_lab.services.keep_list"
+            Table keeps.?value.orValue([]) as k key=k.service
+                Col "Repo" by=k.service
+                    Text k.service mono=true
+                Col "Commit" by=k.commit
+                    Text k.commit mono=true
+                Col "Note" by=k.note
+                    Text k.note tone=mut
+                Col "" width="120px"
+                    Button "Let go" size=sm
+                        on click: unkeep(service=k.service)
+                empty
+                    EmptyState "Nothing is kept"
+        Confirm title=(ask_verb + " " + ask + "?") open=(ask != "") verb=ask_verb effect=(ask_verb == "Kill" ? "It is ended by force, and cannot finish what it does." : "Who uses it now has to wait or gets an error.")
+            on cancel: set ask = ""
+            on confirm
+                if ask_verb == "Restart": restart(name=ask)
+                if ask_verb == "Stop": stop(name=ask)
+                if ask_verb == "Kill": kill(name=ask)
+                set ask = ""
+        Modal title="Keep at a commit" open=k_open
+            on close: set k_open = false
+            Column gap=3
+                Field "Repo or app"
+                    TextInput value<=>k_service placeholder="blood_planner" mono=true
+                Field "Commit or build" hint="A commit, or build- and 12 letters of it"
+                    TextInput value<=>k_commit placeholder="build-0123456789ab" mono=true
+                Field "Why" hint="May stay empty"
+                    TextInput value<=>k_note
+            slot actions
+                Button "Keep" tone=primary disabled=(k_service.trim() == "" || k_commit.trim() == "" || keep.running)
+                    on click: keep(service=k_service.trim(), commit=k_commit.trim(), note=k_note)

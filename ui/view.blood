@@ -1,6 +1,6 @@
 /// PoraUI views for the `hlab_ui` window: the shell, the tabs' shared parts and the dialogs.
-/// Each tab is drawn in its own file: view_services, view_repos, view_skills, view_secrets,
-/// view_build, view_apps, view_tools and view_system.
+/// Each tab is drawn in its own file: view_services, view_deployments, view_build, view_apps, view_repos,
+/// view_skills, view_secrets, view_tools, view_system and view_tasks.
 namespace lab_ui
 
 /// Status colour of a service state.
@@ -63,6 +63,45 @@ pub fn bullet_list(mut v: ui.View<Msg>, key: str, items: [str], empty: str, t: p
     }
 }
 
+/// A text field that keeps its text under `key` in the form.
+pub fn form_field(s: Model, mut v: ui.View<Msg>, key: str, hint: str) {
+    let k = key.clone()
+    poraui.input(mut v, "${key}_in", hint, s.text_of(key), s.theme, poraui.Input {}, { move text => Msg.SetField { field: k.clone(), text } })
+}
+
+/// A switch that is on while its key is in the flags.
+pub fn flag_switch(s: Model, mut v: ui.View<Msg>, key: str, label: str) {
+    poraui.switch(mut v, "flag_$key", label, s.flag_on(key), s.theme, poraui.Choice {}, Msg.ToggleFlag { key: key.clone() })
+}
+
+/// One of a few: a button for each, the chosen one filled. `options` are "value=label"; the first is the usual one.
+pub fn choice(s: Model, mut v: ui.View<Msg>, key: str, options: [str]) {
+    v.row("choice_$key", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+        let usual = options[0].split("=")[0].clone()
+        let now = s.choice_of(key, usual)
+        for i in 0..options.len() {
+            let parts = options[i].split("=")
+            let on = parts[0] == now
+            poraui.button(mut v, "o_$i", parts[1], s.theme, poraui.Button { variant: if on { .Primary } else { .Secondary }, size: .Sm }, Msg.SetField { field: key.clone(), text: parts[0].clone() })
+        }
+    }
+}
+
+/// A small button that makes one call.
+pub fn act(mut v: ui.View<Msg>, key: str, label: str, t: poraui.theme.Theme, move op: Op) {
+    poraui.button(mut v, key, label, t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op })
+}
+
+/// A small button that first asks whether it is meant.
+pub fn ask(mut v: ui.View<Msg>, key: str, label: str, t: poraui.theme.Theme, move what: Confirm) {
+    poraui.button(mut v, key, label, t, poraui.Button { variant: .DangerSoft, size: .Sm }, Msg.Ask { what })
+}
+
+/// A line of small muted text.
+pub fn note(mut v: ui.View<Msg>, key: str, text: str, t: poraui.theme.Theme) {
+    poraui.text(mut v, key, text, t, poraui.Text { muted: true, size: t.font_xs, width: .Fill })
+}
+
 priv fn draw_header(s: Model, mut v: ui.View<Msg>) {
     let t = s.theme
     let left_pad: f32 = if std.os.target() is .MacOs { 68.0 } else { 0.0 }
@@ -88,6 +127,7 @@ priv fn draw_header(s: Model, mut v: ui.View<Msg>) {
             }
         }
         v.row("actions", ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+            if s.busy() > 0 { poraui.chip(mut v, "busy", "${s.busy()} task(s) run", t, poraui.Chip { color: .Warning, size: .Sm }) }
             poraui.button(
                 mut v,
                 "refresh",
@@ -139,13 +179,15 @@ pub fn draw_app(s: Model, mut v: ui.View<Msg>) {
     let t = s.theme
     let tab_items: Vec<poraui.Item> = [
         poraui.Item { key: "services", label: "Services", icon: .Some(.Server) },
+        poraui.Item { key: "deployments", label: "Deployments", icon: .Some(.Layers) },
+        poraui.Item { key: "build", label: "Build", icon: .Some(.Wrench) },
+        poraui.Item { key: "apps", label: "Apps", icon: .Some(.Package) },
         poraui.Item { key: "repos", label: "Repos", icon: .Some(.GitBranch) },
         poraui.Item { key: "skills", label: "Skills", icon: .Some(.BookOpen) },
         poraui.Item { key: "secrets", label: "Secrets", icon: .Some(.Lock) },
-        poraui.Item { key: "build", label: "Build", icon: .Some(.Package) },
-        poraui.Item { key: "apps", label: "Apps", icon: .Some(.Layers) },
         poraui.Item { key: "tools", label: "Tools", icon: .Some(.ShieldCheck) },
         poraui.Item { key: "system", label: "System", icon: .Some(.Settings) },
+        poraui.Item { key: "tasks", label: "Tasks", icon: .Some(.ListChecks) },
     ]
     poraui.page(mut v, "page", t) { mut v =>
         // The confirmation is a sibling of the layout in the stack, so it lies over the whole window.
@@ -165,6 +207,8 @@ pub fn draw_app(s: Model, mut v: ui.View<Msg>) {
                 v.scroll("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                     if !s.online { draw_offline(s.clone(), mut v) }
                     else if s.tab == TAB_SERVICES { draw_services(s.clone(), mut v) }
+                    else if s.tab == TAB_DEPLOYMENTS { draw_deployments(s.clone(), mut v) }
+                    else if s.tab == TAB_TASKS { draw_tasks(s.clone(), mut v) }
                     else if s.tab == TAB_REPOS { draw_repos(s.clone(), mut v) }
                     else if s.tab == TAB_SKILLS { draw_skills(s.clone(), mut v) }
                     else if s.tab == TAB_SECRETS { draw_secrets(s.clone(), mut v) }

@@ -1,28 +1,84 @@
-# Apps: the Blood apps installed here, their state in hero_proc, and the old programs that can be taken away.
-component Apps(rows: [{}])
-    event dry()
-    event clean()
+# Apps: the Blood apps, what of each is installed, what runs, and programs of an older name that can be taken away.
+use blood_lab.apps
+use blood_lab.deployments
+use blood_lab.services
+
+component Apps()
+    event started(id: string)
+    state picked: [string] = []
+    state cleaning: bool = false
+    state lines: [{app: string, lines: [string], problems: [string]}] = []
+    state was_dry: bool = true
+    query apps = blood_lab.apps.apps_list()
+        refresh every 20s
+    let rows = apps.?value.orValue([])
+    action clean(names: [string], dry: bool) = call blood_lab.apps.apps_clean(req={names=names, dry=dry})
+        on ok
+            set lines = result.filter(l, l.lines.size() > 0 || l.problems.size() > 0)
+            set was_dry = dry
+            reload apps
+            toast success (dry ? "Nothing is changed yet" : "Old programs are taken away")
+        on err: toast danger err.message
+    action install(names: [string]) = call blood_lab.deployments.install_start(req={names=names, pull=false, no_start=false, dry_run=false})
+        on ok: emit started(id=result)
+        on err: toast danger err.message
+    action update(names: [string]) = call blood_lab.deployments.update_start(req={names=names, no_self=true, dry_run=false})
+        on ok: emit started(id=result)
+        on err: toast danger err.message
+    action download(names: [string]) = call blood_lab.deployments.download_start(req={names=names, newest=true, no_start=false})
+        on ok: emit started(id=result)
+        on err: toast danger err.message
+    action turn(name: string, verb: string) = call blood_lab.services.service_set_start(req={names=[name], verb=verb})
+        on ok: emit started(id=result)
+        on err: toast danger err.message
     Column gap=3 width="fill"
-        Row gap=2 align=center
-            Heading "Apps"
-            Button "Preview old programs" size=sm
-                on click: emit dry()
-            Button "Take old programs away" size=sm tone=danger
-                on click: emit clean()
-        Table rows as a key=a.app search=true
+        LoadError of=apps title="Could not load the apps" method="blood_lab.apps.apps_list" retry=true
+            on retry: reload apps
+        Row gap=2 align=center wrap=true
+            Button "What is old?" size=sm disabled=clean.running
+                on click: clean(names=picked, dry=true)
+            Button "Take old programs away" size=sm tone=danger disabled=clean.running
+                on click: set cleaning = true
+            Note (picked.size() == 0 ? "Of all apps. Pick some for only those." : "Of " + picked.join(", "))
+        if lines.size() > 0
+            Card title=(was_dry ? "This would go" : "This is gone")
+                for l in lines key l.app max 100
+                    Column gap=1
+                        Text l.app weight=bold
+                        for t in l.lines key t max 50
+                            Text t tone=mut
+                        for t in l.problems key t max 50
+                            Text t tone=danger
+        Table rows as a key=a.app search=true multi=true selection<=>picked
             Col "App" by=a.app
                 Text a.app mono=true
             Col "Repo" by=a.repo
                 Text a.repo
-            Col "Service" by=a.service
-                Text a.service mono=true
             Col "State" by=a.state filter=true
-                Text a.state
-            Col "Installed" by=a.installed
-                Text string(size(a.installed))
-            Col "Missing" by=a.missing
-                Text string(size(a.missing)) tone=(size(a.missing) > 0 ? "warning" : "mut")
-            Col "Old programs" by=a.old_programs
-                Text string(size(a.old_programs)) tone=(size(a.old_programs) > 0 ? "warning" : "mut")
+                Badge (a.server == "" ? "no service" : a.state == "" ? "not known" : a.state) tone=(a.state == "running" ? "success" : "neutral")
+            Col "Installed" by=a.installed.join(" ")
+                Text a.installed.join(" ") mono=true
+            Col "Missing" by=a.missing.join(" ")
+                Text a.missing.join(" ") mono=true tone=warn
+            Col "Old" by=a.old_programs.join(" ")
+                Text a.old_programs.join(" ") mono=true tone=mut
+            Col "" width="290px"
+                Row gap=1 align=center
+                    if a.missing.size() > 0
+                        Button "Install" size=sm tone=primary
+                            on click: install(names=[a.app])
+                    else
+                        Button "Update" size=sm
+                            on click: update(names=[a.app])
+                    Button "Download" size=sm
+                        on click: download(names=[a.app])
+                    if a.server != "" && a.missing.size() == 0
+                        Button (a.state == "running" ? "Restart" : "Start") size=sm
+                            on click: turn(name=a.app, verb=(a.state == "running" ? "restart" : "start"))
             empty
-                EmptyState "No apps are known" icon="layout_dashboard"
+                EmptyState "No apps" icon="layout_dashboard"
+        Confirm title="Take old programs away?" open=cleaning verb="Take away" effect="Programs and services of an older name go out of hero_proc and ~/hero/bin. Ask first what is old, to see which."
+            on cancel: set cleaning = false
+            on confirm
+                set cleaning = false
+                clean(names=picked, dry=false)

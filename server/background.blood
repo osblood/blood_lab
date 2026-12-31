@@ -1,0 +1,56 @@
+/// What the server gives to the background: the words of the command line, made from a request. The names in it are
+/// looked at here, so that none of them is taken for an option.
+namespace lab
+
+pub fn background_fault(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32001, text: text.clone() } }
+
+/// Why these words cannot be names; empty when they can.
+pub fn name_trouble(names: Vec<str>) -> str {
+    for n in names {
+        if n.trim().is_empty() { return "a name is empty" }
+        if n.starts_with("-") || n.contains(" ") || n.contains("\n") || n.contains(",") { return "'$n' is no name" }
+    }
+    ""
+}
+
+/// `cmd`, the switches that are on, and the names.
+pub fn words_of(cmd: Vec<str>, switches: Vec<(str, bool)>, names: Vec<str>) -> Vec<str> {
+    let out = cmd.clone()
+    for (w, on) in switches { if on { out.push(w.clone()) } }
+    for n in names { out.push(n.clone()) }
+    out
+}
+
+/// Starts `hlab ARGS` with hero_proc; the id of the task.
+pub fn in_background(paths: lab_core.Paths, names: Vec<str>, args: Vec<str>) -> str needs { std.sys.Net } fails { rpcbin.Fault } {
+    let why = name_trouble(names)
+    if why != "" { fail background_fault(why) }
+    provide { std.sys.Unix.Live } { lab_services.task_start(paths, args) catch { lab_services.ServicesError { text } => fail background_fault(text) } }
+}
+
+/// `hlab build` for this request.
+pub fn build_words(r: lab.build.BuildStartReq) -> Vec<str> {
+    let out = words_of(["build"], [("--check", r.check_only), ("--install", r.install && !r.check_only), ("--start", r.start && !r.check_only), ("--restart", r.restart && !r.check_only), ("--fast", r.fast && r.restart && !r.check_only),
+        ("--pull", r.pull), ("--test", r.run_tests && !r.check_only), ("--release", r.release && !r.check_only), ("--repair", r.repair > 0 && r.repair <= 5), ("--fix", r.repair > 5), ("--dry-run", r.dry_run), ("--all", r.names.is_empty())], [])
+    if !r.names.is_empty() { out.push(std.text.join(r.names, ",")) }
+    out
+}
+
+/// `hlab repo push` for this request.
+pub fn push_words(r: lab.repo.RepoPushReq) -> Vec<str> {
+    let out = words_of(["repo", "push"], [("--dry-run", r.dry_run), ("--hotfix", r.hotfix), ("--force", r.force), ("--all", r.name == "")], [])
+    // With `=`: then a message may begin with a dash.
+    if r.message.trim() != "" { out.push("--message=${r.message}") }
+    if r.branch != "" { out.push("--branch=${r.branch}") }
+    if r.name != "" { out.push(r.name.clone()) }
+    out
+}
+
+/// `hlab repo new` for this request.
+pub fn new_words(r: lab.repo.RepoNewReq) -> Vec<str> {
+    let out = words_of(["repo", "new"], [("--public", r.public), ("--private", !r.public)], [])
+    if r.description != "" { out.push("--description=${r.description}") }
+    if r.branch != "" { out.push("--branch=${r.branch}") }
+    out.push(r.repo.clone())
+    out
+}

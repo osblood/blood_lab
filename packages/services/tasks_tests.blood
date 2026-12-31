@@ -1,0 +1,21 @@
+namespace lab_services
+
+test "tasks: words go to the shell as they are" {
+    assert quoted("it's $(rm)") == "'it'\\''s $(rm)'"
+    assert typed(["repo", "push", "--message=a b", "x"]) == "hlab repo push '--message=a b' x"
+    assert typed(["build", "hboard,hdocs"]) == "hlab build hboard,hdocs"
+}
+
+test "tasks: the request to hero_proc is JSON with our tag" {
+    let text = job_request("/b/hlab", ["repo", "push", "--message=say \"hi\""])
+    let spec = std.json.Cursor.new(std.bytes.of_str(text)).field("req")?.field("spec")?
+    assert spec.str_or("name", "")? == "hlab_repo"
+    assert spec.str_or("script", "")? == "exec '/b/hlab' 'repo' 'push' '--message=say \"hi\"'"
+    assert text.contains("\"tags\":[\"hlab_task\"]")
+}
+
+test "tasks: the newest first, and one that waits before all" {
+    let some = newest_first([Job { sid: "a", started_at: 5 }, Job { sid: "b", started_at: 9 }, Job { sid: "c", started_at: 0 }])
+    assert some[0].sid == "c" && some[1].sid == "b" && some[2].sid == "a"
+    assert is_ended("failed") && is_ended("cancelled") && !is_ended("pending") && !is_ended("running")
+}

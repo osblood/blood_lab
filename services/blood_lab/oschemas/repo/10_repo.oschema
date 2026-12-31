@@ -12,15 +12,77 @@ RepoCommitReq = {
   message: str
 }
 
+RepoSwitchReq = {
+  name: str
+  branch: str
+  create: bool      # make it here when the Forge has none
+}
+
+RepoPushReq = {
+  name: str         # "" = every Blood repo, blood_lib first
+  message: str      # for what is not committed yet
+  branch: str       # refuse when it is on another one; "" = whichever it is on
+  hotfix: bool      # also to main or integration
+  force: bool       # also to a protected branch; never overwrites what is on the Forge
+  dry_run: bool
+}
+
+RepoFindReq = {
+  text: str
+  org: str          # "" = everywhere
+  limit: u64        # 0 = 50
+}
+
+ForgeRepo = {
+  full_name: str    # org/name
+  description: str
+  private: bool
+  clone_url: str
+  default_branch: str
+}
+
+ForgeUser = {
+  login: str
+  full_name: str
+}
+
+RepoNewReq = {
+  repo: str         # org/name, or a name for your own account
+  description: str
+  public: bool
+  branch: str       # "" = development
+}
+
+RepoVisibilityReq = {
+  repo: str         # org/name
+  public: bool
+  sure: str         # the name again when it becomes public: everybody then sees its whole history
+}
+
+RepoDeleteReq = {
+  repo: str         # org/name
+  sure: str         # the name again: it cannot be undone
+}
+
 service RepoService {
   version:     "0.1.0"
-  description: "Local git repositories under $PATH_CODE: discovery, status, pull, commit and push."
+  description: "Git repositories under $PATH_CODE and on the Forge: find, status, pull, commit, push, branches, clone, new and delete."
 
-  repo_list() -> [RepoItem]                    # List local git checkouts under $PATH_CODE.
-  repo_status() -> [RepoItem]                  # Inspect branch and dirty state of every local repo.
-  repo_path(name: str) -> str                  # Resolve a unique repo name or substring to its path.
-  repo_branches(name: str) -> [str]            # The branches of a local repo.
+  repo_list() -> [RepoItem] @readonly  # List local git checkouts under $PATH_CODE.
+  repo_status() -> [RepoItem] @readonly  # Inspect branch and dirty state of every local repo.
+  repo_path(name: str) -> str @readonly  # Resolve a unique repo name or substring to its path.
+  repo_branches(name: str) -> [str] @readonly  # The branches of a local repo.
   repo_pull(name: str) -> str                  # Pull the repo; returns what git said.
   repo_commit(req: RepoCommitReq) -> str       # Commit everything in the repo with the message; returns the commit.
   repo_push(name: str) -> str                  # Push the repo; returns what git said.
+  repo_switch(req: RepoSwitchReq) -> str       # Go to another branch; returns the branch.
+  repo_push_start(req: RepoPushReq) -> str     # Commit all and push, one repo or all, with every option; returns the task.
+  repo_pull_start(name: str) -> str            # Pull one, or all when empty; one that is not here is cloned; returns the task.
+  repo_clone_start(repo: str) -> str           # Clone org/name or a URL; returns the task.
+  repo_find(req: RepoFindReq) -> [ForgeRepo] @readonly  # Search the Forge.
+  repo_info(name: str) -> ForgeRepo @readonly  # What the Forge knows of org/name, or of a checkout.
+  repo_user() -> ForgeUser @readonly  # Who we are on the Forge.
+  repo_new_start(req: RepoNewReq) -> str       # Make a repo on the Forge and clone it here; returns the task.
+  repo_visibility(req: RepoVisibilityReq) -> ForgeRepo # Private or public on the Forge.
+  repo_delete(req: RepoDeleteReq) -> bool      # Delete it on the Forge. A checkout here stays.
 }

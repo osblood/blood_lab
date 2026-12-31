@@ -1,15 +1,34 @@
-# Tools: the check of one repo against the Hero standard. Type a folder; empty means the folder blood_lab runs from.
-component Tools(checked: bool, ok: bool, kind: string, passed: string, issues: [string])
-    bind dir: string = ""
+# Tools: is a repo declared as it should be?
+use blood_lab.repo
+use blood_lab.tools
+
+component Tools()
+    state name: string = ""
+    state asked: string = ""
+    query repos = blood_lab.repo.repo_list()
+    query report = blood_lab.tools.tools_infocheck(dir=asked)
+        when asked != ""
+    let names = repos.?value.orValue([]).map(r, r.name)
+    let issues = report.?value.?issues.orValue([])
     Column gap=3 width="fill"
-        Heading "Repo check"
-        Row gap=2 align=end
-            TextInput value<=>dir placeholder="A repo folder, or empty for here" label="Folder" grow=true
-        if checked
-            Row gap=3 align=center
-                Badge (ok ? "passed" : "failed") tone=(ok ? "success" : "danger")
-                Note (kind + ", " + passed + " checks passed")
-            for msg in issues key msg max 200
-                Text msg tone=warning
-        else
-            EmptyState "Check a repo: the standard files, the toolchain and services/" icon="terminal"
+        Row gap=2 align=end wrap=true
+            Field "A checkout"
+                Select names value<=>name placeholder="Choose…" width="260px"
+            Field "or a folder"
+                TextInput value<=>name placeholder="/home/me/hero/code/blood_lab" mono=true width="360px"
+                    on enter: set asked = name.trim()
+            Button "Check" tone=primary disabled=(name.trim() == "" || report.loading)
+                on click
+                    set asked = name.trim()
+                    reload report
+        LoadError of=report title="Could not check it" method="blood_lab.tools.tools_infocheck"
+        if asked != "" && report.?value.hasValue()
+            Card title=report.?value.?repo_dir.orValue("")
+                slot actions
+                    Badge (report.?value.?ok.orValue(false) ? "in order" : string(issues.size()) + " problems") tone=(report.?value.?ok.orValue(false) ? "success" : "danger")
+                Column gap=2
+                    Note (report.?value.?kind.orValue("") + ", " + string(report.?value.?checks_passed.orValue(0)) + " checks are good")
+                    for i in issues key i max 200
+                        Text i tone=warn
+        elif asked == ""
+            EmptyState "Its hero_repo.toml, README, tool chain and services/ are looked at" icon="terminal"

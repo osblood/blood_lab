@@ -12,5 +12,5 @@ service ToolsService {
   version:     "0.1.0"
   description: "Check a repo for the Hero standard: hero_repo.toml, README, toolchain, services/."
 
-  tools_infocheck(dir: str) -> InfoCheckReport # Audit the repo at dir; "" means the current directory.
+  tools_infocheck(dir: str) -> InfoCheckReport @readonly  # Audit the repo at dir; a checkout by name works too.
 }

@@ -26,6 +26,6 @@ service AppsService {
   version:     "0.1.0"
   description: "The Blood apps of this Hero: what is installed, and cleaning up old programs."
 
-  apps_list() -> [AppItem]                     # Every known app, with its programs and state.
+  apps_list() -> [AppItem] @readonly  # Every known app, with its programs and state.
   apps_clean(req: CleanRequest) -> [CleanLine] # Take old programs and old names out of hero_proc and ~/hero/bin.
 }

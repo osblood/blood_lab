@@ -1,0 +1,28 @@
+# blood_lab.tasks — commands of hlab that take long. hero_proc runs them, so they go on when the window is closed and when hlab itself is replaced.
+
+Task = {
+  id: str           # of the job in hero_proc
+  command: str      # as it would be typed: "hlab install core"
+  state: str        # as hero_proc says it: pending, running, succeeded, failed, cancelled, ...
+  running: bool     # it is not at its end yet
+  exit_code: i64    # 0 while it runs
+  started: u64      # seconds since 1970, 0 = not yet
+  finished: u64     # seconds since 1970, 0 = not yet
+  error: str        # "" = none
+}
+
+TaskLogReq = {
+  id: str
+  lines: u64        # 0 = 500
+}
+
+service TasksService {
+  version:     "0.1.0"
+  description: "What hlab does in the background: builds, installs, downloads, clones and pushes, with their output."
+
+  task_list() -> [Task] @readonly  # The newest first.
+  task_get(id: str) -> Task @readonly  # One of them.
+  task_log(req: TaskLogReq) -> str @readonly  # The last lines of what it said.
+  task_stop(id: str) -> bool           # Stop one that runs.
+  task_clean() -> u64                  # Forget those that are at their end; how many.
+}

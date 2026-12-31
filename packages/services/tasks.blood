@@ -1,0 +1,105 @@
+/// Commands of hlab that run as a job of `hero_proc`: they go on when the caller is gone, and when hlab itself is replaced.
+namespace lab_services
+
+/// The tag by which hero_proc knows our jobs.
+pub const TASK_TAG: str = "hlab_task"
+
+/// A job, in the words of hero_proc. What it leaves out stays as it is here.
+@derive(std.Json)
+pub struct Job {
+    pub sid: str = "",
+    pub description: str = "",
+    pub status: str = "",
+    pub exit_code: i64 = 0,
+    pub started_at: u64 = 0,
+    pub finished_at: u64 = 0,
+    pub error: str = "",
+    pub tags: Vec<str> = [],
+}
+
+@derive(std.Json)
+priv struct JobLine { pub line: str = "" }
+
+/// Whether a job in this state is at its end.
+pub fn is_ended(state: str) -> bool {
+    let ends: Vec<str> = ["succeeded", "failed", "cancelled", "inactive"]
+    ends.contains(state)
+}
+
+/// One word for the shell, whatever is in it.
+pub fn quoted(word: str) -> str { "'${word.replace("'", "'\\''")}'" }
+
+/// As a person would type it: quotes only where they are needed.
+pub fn typed(args: Vec<str>) -> str {
+    let out = "hlab"
+    for a in args {
+        let plain = !a.is_empty()
+        for b in std.bytes.of_str(a) {
+            if !((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || "-_./=:,@+".contains(std.text.from_utf8([b]) ?? "'")) { plain = false }
+        }
+        out.push(" ${if plain { a.clone() } else { quoted(a) }}")
+    }
+    out
+}
+
+/// What hero_proc is asked: `hlab ARGS`, once, for at most three hours.
+pub fn job_request(program: str, args: Vec<str>) -> str {
+    let script = "exec ${quoted(program)}"
+    for a in args { script.push(" ${quoted(a)}") }
+    let name = "hlab_${if args.is_empty() { "" } else { args[0].replace("-", "") }}"
+    let spec = "\"name\":${std.json.encode(name)},\"script\":${std.json.encode(script)},\"description\":${std.json.encode(typed(args))},\"tags\":[${std.json.encode(TASK_TAG)}]"
+    let rest = "\"interpreter\":\"bash\",\"dir\":\"\",\"env\":{},\"timeout_ms\":10800000,\"depends_on\":[],\"stop_signal\":\"SIGTERM\",\"stop_timeout_ms\":10000,\"health_checks\":[],\"log_level_max\":5,\"tty\":false,\"is_process\":false,\"singleton\":false"
+    "{\"req\":{\"spec\":{$spec,$rest},\"inputs\":\"\",\"retry\":1}}"
+}
+
+priv fn job_filter() -> str { "{\"filter\":{\"tags\":[${std.json.encode(TASK_TAG)}],\"offset\":0,\"limit\":200,\"include_archived\":false,\"archived_only\":false}}" }
+
+/// Starts `hlab ARGS` in the background; the id of the job.
+pub fn task_start(paths: lab_core.Paths, args: Vec<str>) -> str needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let raw = call_proc(paths, "jobs", "job_create", job_request("${paths.bin}/hlab", args))?
+    std.json.decode<str>(raw) catch { e => fail ServicesError { text: "hero_proc did not say which job it made: ${e.format()}" } }
+}
+
+/// Our jobs, the newest first.
+pub fn task_list(paths: lab_core.Paths) -> Vec<Job> needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let raw = call_proc(paths, "jobs", "job_query", job_filter())?
+    let jobs = std.json.decode<Vec<Job>>(raw) catch { e => fail ServicesError { text: "hero_proc gave a list of jobs that hlab cannot read: ${e.format()}" } }
+    newest_first(jobs)
+}
+
+/// One that did not start yet is the newest of all.
+pub fn newest_first(jobs: Vec<Job>) -> Vec<Job> {
+    let out = jobs.clone()
+    out.sort_by { a, b => (if b.started_at == 0 { std.u64.MAX } else { b.started_at }).cmp(if a.started_at == 0 { std.u64.MAX } else { a.started_at }) }
+    out
+}
+
+/// One of ours: a job of somebody else is not shown, and not stopped.
+pub fn task_named(paths: lab_core.Paths, id: str) -> Job needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    for j in task_list(paths)? { if j.sid == id { return j.clone() } }
+    fail ServicesError { text: "there is no task '$id'" }
+}
+
+pub fn task_log(paths: lab_core.Paths, id: str, lines: u64) -> str needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let _ = task_named(paths, id)?
+    let raw = call_proc(paths, "jobs", "job_logs", "{\"req\":{\"sid\":${std.json.encode(id)},\"lines\":$lines}}")?
+    let some = std.json.decode<Vec<JobLine>>(raw) catch { e => fail ServicesError { text: "hero_proc gave a log that hlab cannot read: ${e.format()}" } }
+    std.text.join([l.line.clone() for l in some], "\n")
+}
+
+pub fn task_stop(paths: lab_core.Paths, id: str) -> bool needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    if is_ended(task_named(paths, id)?.status) { return false }
+    let raw = call_proc(paths, "jobs", "job_stop", "{\"sid\":${std.json.encode(id)}}")?
+    raw.trim() == "true"
+}
+
+/// Forgets the ones that are at their end, one by one: what runs stays.
+pub fn task_clean(paths: lab_core.Paths) -> u64 needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let n: u64 = 0
+    for j in task_list(paths)? {
+        if !is_ended(j.status) { continue }
+        let _ = call_proc(paths, "jobs", "job_delete", "{\"sid\":${std.json.encode(j.sid)}}")?
+        n += 1
+    }
+    n
+}

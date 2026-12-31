@@ -88,6 +88,22 @@ pub fn expand(words: Vec<str>) -> Vec<str> fails { BuildError } {
     out
 }
 
+/// One member of a deployment: is it here, and is it well?
+pub struct Wellness { pub kind: str, pub installed: bool, pub ok: bool, pub detail: str }
+
+pub fn wellness(p: lab_core.Paths, name: str) -> Wellness needs { std.sys.Fs, std.sys.Process } {
+    let (kind, programs, server): (str, Vec<str>, str) = match member(name) {
+        .Some(.App { app }) => ("app", app.binaries.clone(), if app.standby { "" } else { app.server.clone() }),
+        .Some(.Rust { service }) => ("service", [service.name.clone()], service.name.clone()),
+        .Some(.Extra { part }) => ("part", part.binaries.clone(), ""),
+        .None => ("", [], ""),
+    }
+    let missing = [b.clone() for b in programs if !is_program("${p.bin}/$b")]
+    if !missing.is_empty() { return Wellness { kind, installed: false, ok: false, detail: "not installed: ${std.text.join(missing, " ")}" } }
+    let (ok, detail) = if server == "" { (true, "installed") } else { health(p, server) }
+    Wellness { kind, installed: true, ok, detail }
+}
+
 /// What `NAME --health` says, or why there is no answer. True: it is well.
 pub fn health(p: lab_core.Paths, program: str) -> (bool, str) needs { std.sys.Process } {
     let out = std.sys.Process.run_status(std.sys.Command { args: ["--health"], timeout_ns: 20_000_000_000, ..std.sys.command("${p.bin}/$program") }) catch {

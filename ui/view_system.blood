@@ -21,12 +21,31 @@ pub fn draw_system(s: Model, mut v: ui.View<Msg>) {
                 detail_line(mut v, "p_cfg", "cfg", s.paths.cfg.clone(), t)
             }
             v.col("sys_side", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                poraui.card(mut v, "setup", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                    poraui.card_title(mut v, "Set up this machine", t)
+                    note(mut v, "setup_note", "Makes the folders, looks whether hero_proc and hero_router answer, installs the skills and takes old program names away.", t)
+                    v.row("setup_btns", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                        act(mut v, "init_dry", "What would be done?", t, Op.Start { what: Start.Init { dry_run: true } })
+                        act(mut v, "init", "Set up", t, Op.Start { what: Start.Init { dry_run: false } })
+                    }
+                }
+                poraui.card(mut v, "agent", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
+                    poraui.card_title(mut v, "An agent in your terminal", t)
+                    choice(s.clone(), mut v, "agent", ["--claude=Claude", "--kimi=Kimi", "--agy=AGY"])
+                    form_field(s.clone(), mut v, "agent_repo", "Repo (empty = the folder you are in)")
+                    let repo = s.text_of("agent_repo").trim().clone()
+                    let line = "hlab agent ${s.choice_of("agent", "--claude")}${if repo.is_empty() { "" } else { " --repo $repo" }}"
+                    note(mut v, "agent_note", "It needs a terminal of its own. Copy this line to one:", t)
+                    // A field, so that the line can be selected and copied.
+                    poraui.input(mut v, "agent_line", "", line, t, poraui.Input {}, { move text => Msg.SetField { field: "agent_line", text } })
+                }
                 poraui.card(mut v, "exports", t, poraui.Card { width: .Fill, padding: 14.0, gap: 8.0 }) { mut v =>
                     poraui.card_title(mut v, "Shell lines that export the paths", t)
                     v.row("shells", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
                         poraui.button(mut v, "sh_zsh", "zsh", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.PathExports { shell: "zsh" } })
                         poraui.button(mut v, "sh_bash", "bash", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.PathExports { shell: "bash" } })
                         poraui.button(mut v, "sh_sh", "sh", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.PathExports { shell: "sh" } })
+                        poraui.button(mut v, "sh_json", "json", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.PathExports { shell: "json" } })
                     }
                     mono_box(mut v, "exports_box", s.path_exports_text.clone(), 150.0, t)
                 }

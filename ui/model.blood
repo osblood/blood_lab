@@ -1,19 +1,36 @@
 /// Pure state and message model for the `hlab_ui` window. Every fact comes from `hlab` over RPC
 /// (its typed clients `lab.system`, `lab.services`, `lab.repo`, `lab.skills`, `lab.secrets`,
-/// `lab.build`, `lab.apps` and `lab.tools`). Nothing here touches the disk or the network.
+/// `lab.build`, `lab.apps`, `lab.deployments`, `lab.tasks` and `lab.tools`). Nothing here touches the disk or the network.
 namespace lab_ui
 
 pub const NOT_RUNNING: str = "hlab is not running. `hlab --start` registers it with hero_proc and starts it."
 
-/// The tabs, in the order of the tab strip: one per domain `hlab` exposes.
+/// The tabs, in the order of the tab strip: the same ones, in the same order, as in the happ `happs2/lab`.
 pub const TAB_SERVICES: u64 = 0
-pub const TAB_REPOS: u64 = 1
-pub const TAB_SKILLS: u64 = 2
-pub const TAB_SECRETS: u64 = 3
-pub const TAB_BUILD: u64 = 4
-pub const TAB_APPS: u64 = 5
-pub const TAB_TOOLS: u64 = 6
-pub const TAB_SYSTEM: u64 = 7
+pub const TAB_DEPLOYMENTS: u64 = 1
+pub const TAB_BUILD: u64 = 2
+pub const TAB_APPS: u64 = 3
+pub const TAB_REPOS: u64 = 4
+pub const TAB_SKILLS: u64 = 5
+pub const TAB_SECRETS: u64 = 6
+pub const TAB_TOOLS: u64 = 7
+pub const TAB_SYSTEM: u64 = 8
+pub const TAB_TASKS: u64 = 9
+
+/// What takes long. hlab does it in the background; the window then shows its output on the Tasks tab.
+pub enum Start {
+    Install { req: lab.deployments.InstallReq }
+    Update { req: lab.deployments.UpdateReq }
+    Download { req: lab.deployments.DownloadReq }
+    Reset { req: lab.deployments.ResetReq }
+    ServiceSet { req: lab.services.ServiceSetReq }
+    Build { req: lab.build.BuildStartReq }
+    Push { req: lab.repo.RepoPushReq }
+    PullAll
+    Clone { repo: str }
+    NewRepo { req: lab.repo.RepoNewReq }
+    Init { dry_run: bool }
+}
 
 /// One RPC call the window asks `hlab` to make. The live step makes it, then reads the state again.
 pub enum Op {
@@ -27,15 +44,27 @@ pub enum Op {
     RepoBranches { name: str }
     RepoPull { name: str }
     RepoCommit { name: str, message: str }
-    RepoPush { name: str }
+    RepoSwitch { req: lab.repo.RepoSwitchReq }
+    RepoInfo { name: str }
+    RepoFind { text: str, org: str }
+    RepoVisibility { repo: str, public: bool }
+    RepoDelete { repo: str }
     SkillsFind { query: str }
+    SkillsSearch { by: str, text: str }
+    SkillShow { name: str }
     SkillsSync { dry_run: bool }
     SecretReveal { key: str }
-    SecretSet { key: str, value: str, description: str, tags: Vec<str> }
+    SecretSet { key: str, value: str, description: str, tags: Vec<str>, is_new: bool }
     SecretDelete { key: str }
     SecretUnlockCode
-    BuildRun { req: lab.build.BuildRequest }
-    AppsClean { dry: bool }
+    DeploymentStatus { name: str }
+    Start { what: Start }
+    TaskShow { id: str }
+    TaskStop { id: str }
+    TaskClean
+    /// Reads the tasks and the output of the open one again.
+    Poll
+    AppsClean { names: Vec<str>, dry: bool }
     ToolsInfocheck { dir: str }
     PathExports { shell: str }
     CdTarget { query: str }
@@ -44,9 +73,16 @@ pub enum Op {
 /// A destructive action, asked for and then confirmed in a dialog before any call is made.
 pub enum Confirm {
     KillService { name: str }
+    TurnService { name: str, action: str }
     DeleteSecret { key: str }
-    CleanApps
-    PushRepo { name: str }
+    CleanApps { names: Vec<str> }
+    Push { req: lab.repo.RepoPushReq }
+    MakePublic { repo: str }
+    DeleteRepo { repo: str }
+    Reset { names: Vec<str> }
+    TurnSet { names: Vec<str>, verb: str }
+    BuildAll { req: lab.build.BuildStartReq }
+    StopTask { id: str, command: str }
 }
 
 pub enum Msg {
@@ -61,6 +97,11 @@ pub enum Msg {
     ToggleApp { name: str }
     ToggleFlag { key: str }
     HideRevealed
+    HideSkill
+    /// Puts what is known of a secret in the form, to give it another value.
+    EditSecret { key: str }
+    /// It is time to look at the running tasks again.
+    Tick
     /// Asks for an action; the dialog confirms or cancels it.
     Ask { what: Confirm }
     ConfirmYes
@@ -104,6 +145,24 @@ pub struct Model {
     pub cd_query: str = ""
     pub cd_result: str = ""
 
+    /// What stands in the text fields and choices that have no field of their own, by their key.
+    pub form: std.Map<str, str> = std.Map.new()
+    /// The switches that are on.
+    pub flags: Vec<str> = []
+
+    // Deployments
+    pub deployments: Vec<lab.deployments.Deployment> = []
+    pub members: Vec<lab.deployments.MemberState> = []
+    /// The deployment that `members` is about.
+    pub members_of: str = ""
+
+    // Tasks
+    pub tasks: Vec<lab.tasks.Task> = []
+    pub task: str = ""
+    pub task_log: str = ""
+    /// A `Tick` is on its way.
+    pub ticking: bool = false
+
     // Services
     pub proc: lab.services.ProcStatus = lab.services.ProcStatus {}
     pub services: Vec<lab.services.ServiceItem> = []
@@ -120,6 +179,10 @@ pub struct Model {
     pub selected_repo: str = ""
     pub branches: Vec<str> = []
     pub commit_message: str = ""
+    /// What the Forge says of the selected repo, and what was found there.
+    pub repo_info: Option<lab.repo.ForgeRepo> = .None
+    pub found: Vec<lab.repo.ForgeRepo> = []
+    pub searched: bool = false
 
     // Skills
     pub skills: Vec<lab.skills.SkillItem> = []
@@ -128,6 +191,8 @@ pub struct Model {
     /// The answer of the last `skills_find`, shown in place of the list while `skill_searched`.
     pub skill_hits: Vec<lab.skills.SkillItem> = []
     pub skill_searched: bool = false
+    pub skill_open: str = ""
+    pub skill_text: str = ""
 
     // Secrets: values are never in this list; one value is shown only after it is asked for.
     pub secret_status: lab.secrets.SecretStatus = lab.secrets.SecretStatus {}
@@ -141,13 +206,9 @@ pub struct Model {
     pub revealed_value: str = ""
     pub unlock_code: str = ""
 
-    // Build: the apps to build (empty = all) and the flags of `lab_build`.
+    // Build: the apps to build (empty = all). The Apps tab picks from the same list.
     pub build_targets: Vec<lab.build.BuildTarget> = []
     pub build_apps: Vec<str> = []
-    pub build_flags: Vec<str> = ["install", "restart"]
-    pub build_lines: Vec<lab.build.BuildLine> = []
-    pub build_ran: bool = false
-    pub build_ok: bool = false
 
     // Apps
     pub apps: Vec<lab.apps.AppItem> = []
@@ -227,6 +288,12 @@ pub fn Model.shown_skills(s: Model) -> Vec<lab.skills.SkillItem> {
     if s.skill_searched { s.skill_hits.clone() } else { s.filtered_skills() }
 }
 
+/// The search of the Skills tab, by text or by what was chosen there.
+pub fn Model.skill_find(s: Model) -> Op {
+    let by = s.choice_of("skill_by", "text")
+    if by == "text" { Op.SkillsFind { query: s.skill_query.clone() } } else { Op.SkillsSearch { by, text: s.skill_query.clone() } }
+}
+
 pub fn Model.filtered_secrets(s: Model) -> Vec<lab.secrets.SecretKey> {
     let q = lab_repo.to_lower(s.secret_query.trim())
     let out: Vec<lab.secrets.SecretKey> = []
@@ -239,10 +306,43 @@ pub fn Model.filtered_secrets(s: Model) -> Vec<lab.secrets.SecretKey> {
     out
 }
 
-/// Whether a build flag is on.
+/// What stands in a field or a choice; empty when nothing does.
+pub fn Model.text_of(s: Model, key: str) -> str { s.form.lookup(key) ?? "" }
+
+/// The same, or `usual` when nothing stands there.
+pub fn Model.choice_of(s: Model, key: str, usual: str) -> str {
+    let v = s.text_of(key)
+    if v.is_empty() { usual.clone() } else { v }
+}
+
+/// The deployment that is chosen on its tab.
+pub fn Model.deployment(s: Model) -> str { s.choice_of("deployment", "workstation") }
+
+/// What the buttons of the Deployments tab work on: the names that were typed, or else the chosen deployment.
+pub fn Model.deployment_names(s: Model) -> Vec<str> {
+    let typed = split_tags(s.text_of("dep_names"))
+    if typed.is_empty() { [s.deployment()] } else { typed }
+}
+
+/// Whether a task is not at its end yet.
+pub fn Model.busy(s: Model) -> u64 {
+    let n: u64 = 0
+    for i in 0..s.tasks.len() { if s.tasks[i].running { n += 1 } }
+    n
+}
+
+/// The push of one repo ("" = all Blood repos), with the switches of the Repos tab.
+pub fn Model.push_request(s: Model, name: str) -> lab.repo.RepoPushReq {
+    lab.repo.RepoPushReq {
+        name: name.clone(), message: s.commit_message.clone(), branch: "",
+        hotfix: s.flag_on("push_hotfix"), force: s.flag_on("push_force"), dry_run: s.flag_on("push_dry"),
+    }
+}
+
+/// Whether a switch is on.
 pub fn Model.flag_on(s: Model, key: str) -> bool {
-    for i in 0..s.build_flags.len() {
-        if s.build_flags[i] == key { return true }
+    for i in 0..s.flags.len() {
+        if s.flags[i] == key { return true }
     }
     false
 }
@@ -255,16 +355,19 @@ pub fn Model.app_picked(s: Model, name: str) -> bool {
     false
 }
 
-/// The build request the window sends for the picked apps and flags. No app picked means all.
-pub fn Model.build_request(s: Model) -> lab.build.BuildRequest {
-    lab.build.BuildRequest {
-        names: s.build_apps.clone(),
-        release: s.flag_on("release"),
-        check_only: s.flag_on("check_only"),
-        install: s.flag_on("install"),
-        restart: s.flag_on("restart"),
-        run_tests: s.flag_on("run_tests"),
-        pull: s.flag_on("pull"),
+/// The build that the window asks for: the picked apps, those that were typed, and the switches. None means all.
+pub fn Model.build_request(s: Model) -> lab.build.BuildStartReq {
+    let names = s.build_apps.clone()
+    for n in split_tags(s.text_of("build_names")) { names.push(n.clone()) }
+    let after = s.choice_of("build_after", "restart")
+    let repair = s.choice_of("build_repair", "0")
+    lab.build.BuildStartReq {
+        names,
+        install: after == "install", start: after == "start", restart: after == "restart",
+        fast: s.flag_on("fast"), pull: s.flag_on("pull"), run_tests: s.flag_on("run_tests"),
+        release: s.flag_on("release"), check_only: s.flag_on("check_only"),
+        repair: if repair == "20" { 20 } else if repair == "5" { 5 } else { 0 },
+        dry_run: s.flag_on("build_dry"),
     }
 }
 
@@ -300,7 +403,13 @@ pub fn Model.problem_of(s: Model, op: Op) -> str {
         .ServiceLogs { name, .. } => { if name.is_empty() { "Choose a service first." } else { "" } },
         .RepoBranches { name } => { if name.is_empty() { "Choose a repository first." } else { "" } },
         .RepoPull { name } => { if name.is_empty() { "Choose a repository first." } else { "" } },
-        .RepoPush { name } => { if name.is_empty() { "Choose a repository first." } else { "" } },
+        .RepoInfo { name } => { if name.is_empty() { "Choose a repository first." } else { "" } },
+        .RepoSwitch { req } => { if req.branch.trim().is_empty() { "Type the name of a branch." } else { "" } },
+        .RepoFind { text, org } => { if text.trim().is_empty() && org.trim().is_empty() { "Type a name or an organisation." } else { "" } },
+        .RepoVisibility { repo, public } => { if public && s.text_of("forge_sure").trim() != repo { "Type $repo in the field to be sure." } else { "" } },
+        .RepoDelete { repo } => { if s.text_of("forge_sure").trim() != repo { "Type $repo in the field to be sure." } else { "" } },
+        .SkillsSearch { text, .. } => { if text.trim().is_empty() { "Type what to find." } else { "" } },
+        .Start { what } => s.problem_of_start(what),
         .RepoCommit { name, message } => {
             if name.is_empty() { "Choose a repository first." }
             else if message.trim().is_empty() { "A commit needs a message." }
@@ -311,13 +420,41 @@ pub fn Model.problem_of(s: Model, op: Op) -> str {
     }
 }
 
+/// The same for what runs in the background.
+pub fn Model.problem_of_start(s: Model, what: Start) -> str {
+    match what {
+        .Reset { req } => {
+            let names = std.text.join(req.names, ", ")
+            if req.names.is_empty() { "Choose what to take away." }
+            else if req.yes && s.text_of("reset_sure").trim() != names { "Type $names in the field to be sure." }
+            else { "" }
+        },
+        .Clone { repo } => { if repo.trim().is_empty() { "Type org/name or an address." } else { "" } },
+        .NewRepo { req } => { if req.repo.trim().is_empty() { "A new repo needs a name." } else { "" } },
+        .Push { req } => {
+            if req.dry_run || !req.message.trim().is_empty() { return "" }
+            if req.name.is_empty() { return "Type what changed: all Blood repos get this message." }
+            if (s.repo_named(req.name)) is .Some(r) { if r.dirty { return "There are changes to commit: type what changed." } }
+            ""
+        },
+        _ => "",
+    }
+}
+
 /// The title of a confirmation dialog.
 pub fn Confirm.title(c: Confirm) -> str {
     match c {
         .KillService { name } => "Kill ${name}?",
         .DeleteSecret { key } => "Delete secret ${key}?",
-        .CleanApps => "Clean old apps?",
-        .PushRepo { name } => "Push ${name}?",
+        .TurnService { name, action } => "${if action == "stop" { "Stop" } else { "Restart" }} ${name}?",
+        .CleanApps { .. } => "Take old programs away?",
+        .Push { req } => if req.name.is_empty() { "Push all Blood repos?" } else { "Push ${req.name}?" },
+        .MakePublic { repo } => "Show $repo to everybody?",
+        .DeleteRepo { repo } => "Delete $repo?",
+        .Reset { names } => "Take ${std.text.join(names, ", ")} away?",
+        .TurnSet { names, verb } => "$verb ${std.text.join(names, ", ")}?",
+        .BuildAll { .. } => "Build all apps?",
+        .StopTask { command, .. } => "Stop ${command}?",
     }
 }
 
@@ -326,8 +463,19 @@ pub fn Confirm.detail(c: Confirm) -> str {
     match c {
         .KillService { .. } => "The service is stopped by force. Use this only when a normal stop does not work.",
         .DeleteSecret { .. } => "The key and its value are removed from hero_router. This cannot be undone.",
-        .CleanApps => "Old programs and old names are removed from hero_proc and ~/hero/bin. Run a dry run first to see what goes.",
-        .PushRepo { .. } => "The commits of this branch go to its remote.",
+        .TurnService { .. } => "Who uses it now has to wait or gets an error.",
+        .CleanApps { .. } => "Old programs and old names are removed from hero_proc and ~/hero/bin. Run a dry run first to see what goes.",
+        .Push { req } => {
+            if req.hotfix { "What is not committed is committed. It goes to main or integration directly, not by way of development." }
+            else if req.force { "What is not committed is committed. It goes to a protected branch." }
+            else { "What is not committed is committed, and all goes to the Forge." }
+        },
+        .MakePublic { .. } => "Everybody sees it with its whole history. What was seen cannot be taken back.",
+        .DeleteRepo { .. } => "It is deleted on the Forge for good, with its issues. A checkout on this machine stays.",
+        .Reset { .. } => "The apps are stopped, taken out of hero_proc, and their programs are removed. All data and checkouts stay.",
+        .TurnSet { .. } => "This goes for every service of it.",
+        .BuildAll { .. } => "No app is picked, so all of them are built. That can take very long.",
+        .StopTask { .. } => "What it did already stays done.",
     }
 }
 
@@ -336,8 +484,15 @@ pub fn Confirm.label(c: Confirm) -> str {
     match c {
         .KillService { .. } => "Kill",
         .DeleteSecret { .. } => "Delete",
-        .CleanApps => "Clean",
-        .PushRepo { .. } => "Push",
+        .TurnService { action, .. } => if action == "stop" { "Stop" } else { "Restart" },
+        .CleanApps { .. } => "Clean",
+        .Push { .. } => "Push",
+        .MakePublic { .. } => "Make public",
+        .DeleteRepo { .. } => "Delete",
+        .Reset { .. } => "Take away",
+        .TurnSet { .. } => "Do it",
+        .BuildAll { .. } => "Build all",
+        .StopTask { .. } => "Stop",
     }
 }
 
@@ -346,8 +501,15 @@ pub fn Confirm.op(move c: Confirm) -> Op {
     match move c {
         .KillService { name } => Op.ServiceKill { name },
         .DeleteSecret { key } => Op.SecretDelete { key },
-        .CleanApps => Op.AppsClean { dry: false },
-        .PushRepo { name } => Op.RepoPush { name },
+        .TurnService { name, action } => Op.ServiceCtl { name, action },
+        .CleanApps { names } => Op.AppsClean { names, dry: false },
+        .Push { req } => Op.Start { what: Start.Push { req } },
+        .MakePublic { repo } => Op.RepoVisibility { repo, public: true },
+        .DeleteRepo { repo } => Op.RepoDelete { repo },
+        .Reset { names } => Op.Start { what: Start.Reset { req: lab.deployments.ResetReq { names, yes: true } } },
+        .TurnSet { names, verb } => Op.Start { what: Start.ServiceSet { req: lab.services.ServiceSetReq { names, verb } } },
+        .BuildAll { req } => Op.Start { what: Start.Build { req } },
+        .StopTask { id, .. } => Op.TaskStop { id },
     }
 }
 
@@ -363,18 +525,45 @@ pub fn Op.label(op: Op) -> str {
         .RepoBranches { name } => "repo:branches:$name",
         .RepoPull { name } => "repo:pull:$name",
         .RepoCommit { name, .. } => "repo:commit:$name",
-        .RepoPush { name } => "repo:push:$name",
+        .RepoSwitch { req } => "repo:switch:${req.name}:${req.branch}",
+        .RepoInfo { name } => "repo:info:$name",
+        .RepoFind { text, org } => "repo:find:$org:$text",
+        .RepoVisibility { repo, public } => "repo:${if public { "public" } else { "private" }}:$repo",
+        .RepoDelete { repo } => "repo:delete:$repo",
         .SkillsFind { query } => "skills:find:$query",
+        .SkillsSearch { by, text } => "skills:$by:$text",
+        .SkillShow { name } => "skills:show:$name",
         .SkillsSync { dry_run } => if dry_run { "skills:sync:dry" } else { "skills:sync" },
         .SecretReveal { key } => "secret:reveal:$key",
         .SecretSet { key, .. } => "secret:set:$key",
         .SecretDelete { key } => "secret:delete:$key",
         .SecretUnlockCode => "secret:unlock_code",
-        .BuildRun { .. } => "build:run",
-        .AppsClean { dry } => if dry { "apps:clean:dry" } else { "apps:clean" },
+        .DeploymentStatus { name } => "deployment:status:$name",
+        .Start { what } => "start:${Start.label(what)}",
+        .TaskShow { id } => "task:show:$id",
+        .TaskStop { id } => "task:stop:$id",
+        .TaskClean => "task:clean",
+        .Poll => "task:poll",
+        .AppsClean { dry, .. } => if dry { "apps:clean:dry" } else { "apps:clean" },
         .ToolsInfocheck { dir } => "tools:infocheck:$dir",
         .PathExports { shell } => "system:path_exports:$shell",
         .CdTarget { query } => "system:cd_target:$query",
+    }
+}
+
+pub fn Start.label(what: Start) -> str {
+    match what {
+        .Install { req } => "install:${std.text.join(req.names, ",")}",
+        .Update { req } => "update:${std.text.join(req.names, ",")}",
+        .Download { req } => "download:${std.text.join(req.names, ",")}",
+        .Reset { req } => "reset:${std.text.join(req.names, ",")}",
+        .ServiceSet { req } => "${req.verb}:${std.text.join(req.names, ",")}",
+        .Build { req } => "build:${std.text.join(req.names, ",")}",
+        .Push { req } => "push:${req.name}",
+        .PullAll => "pull",
+        .Clone { repo } => "clone:$repo",
+        .NewRepo { req } => "new:${req.repo}",
+        .Init { .. } => "init",
     }
 }
 
@@ -385,11 +574,13 @@ priv fn queue(mut s: Model, move op: Op) {
         s.notice = .Some(Notice { title: problem, color: .Warning })
         return
     }
+    // What was said about an earlier action is over.
+    s.notice = .None
     s.last_action = Op.label(op)
     s.pending = .Some(op)
 }
 
-/// Sets one text field by its key. Unknown keys change nothing.
+/// Sets one text field by its key: one of the model, or else one of the form.
 priv fn set_field(mut s: Model, field: str, move text: str) {
     match field {
         "repo_query" => { s.repo_query = text },
@@ -404,7 +595,8 @@ priv fn set_field(mut s: Model, field: str, move text: str) {
         "commit_message" => { s.commit_message = text },
         "tools_dir" => { s.tools_dir = text },
         "cd_query" => { s.cd_query = text },
-        _ => {},
+        "deployment" => { s.form.insert("deployment", text); s.members = []; s.members_of = "" },
+        _ => { s.form.insert(field.clone(), text) },
     }
 }
 
@@ -413,6 +605,7 @@ pub fn apply_pure(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match msg {
         .SelectTab { nav } => {
             s.tab = nav.focus(mut cmds)
+            s.notice = .None
             s.revealed_value = ""
             s.revealed_key = ""
             s.unlock_code = ""
@@ -432,6 +625,7 @@ pub fn apply_pure(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectRepo { name } => {
             s.selected_repo = name.clone()
             s.branches = []
+            s.repo_info = .None
         },
         .ToggleApp { name } => {
             if s.app_picked(name) {
@@ -445,10 +639,10 @@ pub fn apply_pure(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .ToggleFlag { key } => {
             if s.flag_on(key) {
                 let kept: Vec<str> = []
-                for i in 0..s.build_flags.len() { if s.build_flags[i] != key { kept.push(s.build_flags[i].clone()) } }
-                s.build_flags = kept
+                for i in 0..s.flags.len() { if s.flags[i] != key { kept.push(s.flags[i].clone()) } }
+                s.flags = kept
             } else {
-                s.build_flags.push(key)
+                s.flags.push(key)
             }
         },
         .HideRevealed => {
@@ -456,7 +650,26 @@ pub fn apply_pure(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.revealed_value = ""
             s.unlock_code = ""
         },
-        .Ask { what } => { s.confirm = .Some(what) },
+        .HideSkill => { s.skill_open = ""; s.skill_text = "" },
+        .EditSecret { key } => {
+            s.secret_key = key.clone()
+            s.secret_value = ""
+            for i in 0..s.secrets.len() {
+                if s.secrets[i].key == key {
+                    s.secret_description = s.secrets[i].description.clone()
+                    s.secret_tags = std.text.join(s.secrets[i].tags, ", ")
+                }
+            }
+        },
+        .Tick => {
+            s.ticking = false
+            s.pending = .Some(Op.Poll)
+        },
+        .Ask { what } => {
+            // What is not complete is said now, not after the question.
+            let problem = s.problem_of(Confirm.op(what.clone()))
+            if problem.is_empty() { s.confirm = .Some(what) } else { s.notice = .Some(Notice { title: problem, color: .Warning }) }
+        },
         .ConfirmNo => { s.confirm = .None },
         .ConfirmYes => {
             if (s.confirm.clone()) is .Some(c) {

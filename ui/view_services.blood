@@ -13,8 +13,8 @@ priv fn service_row(mut v: ui.View<Msg>, i: u64, svc: lab.services.ServiceItem, 
         }
         v.row("btns", ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v =>
             if svc.state == "running" {
-                poraui.button(mut v, "restart", "Restart", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.ServiceCtl { name: svc.name.clone(), action: "restart" } })
-                poraui.button(mut v, "stop", "Stop", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Do { op: Op.ServiceCtl { name: svc.name.clone(), action: "stop" } })
+                poraui.button(mut v, "restart", "Restart", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Ask { what: Confirm.TurnService { name: svc.name.clone(), action: "restart" } })
+                poraui.button(mut v, "stop", "Stop", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.Ask { what: Confirm.TurnService { name: svc.name.clone(), action: "stop" } })
             } else {
                 poraui.button(mut v, "start", "Start", t, poraui.Button { variant: .Primary, size: .Sm }, Msg.Do { op: Op.ServiceCtl { name: svc.name.clone(), action: "start" } })
             }
@@ -37,14 +37,9 @@ priv fn service_detail(s: Model, mut v: ui.View<Msg>) {
             if !svc.error.is_empty() { detail_line(mut v, "d_err", "Error", svc.error, t) }
         }
         v.row("log_bar", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-            poraui.button(
-                mut v,
-                "logs",
-                "Load last 200 log lines",
-                t,
-                poraui.Button { variant: .Secondary, size: .Sm, icon: .Some(.FileText) },
-                Msg.Do { op: Op.ServiceLogs { name: name.clone(), lines: 200 } },
-            )
+            for n in [50u64, 200, 1000, 5000] {
+                act(mut v, "logs_$n", "Last $n lines", t, Op.ServiceLogs { name: name.clone(), lines: n })
+            }
         }
         if s.logs_service == name { mono_box(mut v, "logs_box", s.logs, 260.0, t) }
 

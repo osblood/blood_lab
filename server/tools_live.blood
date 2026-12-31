@@ -1,9 +1,14 @@
 /// Live RPC implementation of `blood_lab.tools.ToolsApi`: the Hero-standard check of a repo.
 namespace lab.tools
 
-pub layer ToolsApi.Live: ToolsApi needs { std.sys.Fs } {
+pub layer ToolsApi.Live(paths: lab_core.Paths): ToolsApi needs { std.sys.Fs } {
     fn tools_infocheck(dir: str) -> InfoCheckReport fails { rpcbin.Fault } {
         let at = if dir == "" { "." } else { dir.clone() }
+        // A checkout by its name, as on the command line.
+        if !at.contains("/") && at != "." {
+            let hit = lab_repo.resolve_unique(lab_repo.scan_local_repos(paths.code), at) catch { lab_repo.RepoError { text } => fail lab.background_fault(text) }
+            at = hit.path
+        }
         let r = lab_services.infocheck(at)
         InfoCheckReport { repo_dir: r.repo_dir.clone(), ok: r.ok, kind: r.kind.clone(), checks_passed: r.checks_passed, issues: r.issues.clone() }
     }

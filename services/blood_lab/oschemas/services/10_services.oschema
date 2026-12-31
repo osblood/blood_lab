@@ -25,6 +25,11 @@ KeepSetReq = {
   note: str
 }
 
+ServiceSetReq = {
+  names: [str]  # services, apps or deployments
+  verb: str     # "start", "stop" or "restart"
+}
+
 ProcStatus = {
   alive: bool      # hero_proc answers
   total: u64
@@ -37,15 +42,16 @@ service ServicesService {
   version:     "0.1.0"
   description: "Supervise Hero services via hero_proc, read their logs, and manage pinned keeps."
 
-  service_list() -> [ServiceItem]             # List all services registered in hero_proc with status.
-  service_status(name: str) -> ServiceItem    # Query one service status from hero_proc.
+  service_list() -> [ServiceItem] @readonly  # List all services registered in hero_proc with status.
+  service_status(name: str) -> ServiceItem @readonly    # Query one service status from hero_proc.
   service_start(name: str) -> bool            # Start a service in hero_proc.
   service_stop(name: str) -> bool             # Stop a service in hero_proc.
   service_restart(name: str) -> bool          # Restart a service in hero_proc.
+  service_set_start(req: ServiceSetReq) -> str # The same for several, or for a deployment; returns the task.
   service_kill(name: str) -> bool             # Kill a service that does not stop.
-  service_logs(req: ServiceLogsReq) -> str   # The last lines of its log.
-  proc_status() -> ProcStatus                 # Is hero_proc alive, and how many services run, stop or fail.
-  keep_list() -> [KeepItem]                   # List pinned service commits from keeps.toml.
+  service_logs(req: ServiceLogsReq) -> str @readonly  # The last lines of its log.
+  proc_status() -> ProcStatus @readonly  # Is hero_proc alive, and how many services run, stop or fail.
+  keep_list() -> [KeepItem] @readonly  # List pinned service commits from keeps.toml.
   keep_set(req: KeepSetReq) -> [KeepItem]     # Pin a service to a specific commit.
   keep_clear(service: str) -> bool            # Clear a service pin.
 }

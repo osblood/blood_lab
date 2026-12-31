@@ -6,6 +6,13 @@ SkillItem = {
   description: str
   tags: [str]
   technology: [str]
+  purposes: [str]
+  links: [str]       # related skills
+}
+
+SkillSearchReq = {
+  by: str            # "tag", "tech" or "purpose"
+  text: str
 }
 
 ValidationResult = {
@@ -27,8 +34,10 @@ service SkillsService {
   version:     "0.1.0"
   description: "Multi-repo Hero + Blood skills discovery, validation, and sync."
 
-  skills_list() -> [SkillItem]              # List all loaded skills across hero_skills and blood_skills.
-  skills_find(query: str) -> [SkillItem]    # Skills whose name, description or tags match the query.
-  skills_validate() -> ValidationResult     # Validate all skills across active roots.
+  skills_list() -> [SkillItem] @readonly  # List all loaded skills across hero_skills and blood_skills.
+  skills_find(query: str) -> [SkillItem] @readonly  # Skills whose name, description or tags match the query.
+  skills_search(req: SkillSearchReq) -> [SkillItem] @readonly  # Skills with this tag or technology, or this text in a purpose.
+  skill_show(name: str) -> str @readonly  # The full text of a skill.
+  skills_validate() -> ValidationResult @readonly  # Validate all skills across active roots.
   skills_sync(dry_run: bool) -> SyncResult  # Sync skills to Claude and AGY (dry_run skips disk writes).
 }

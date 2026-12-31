@@ -65,22 +65,22 @@ test "Harness switches tabs and filters repos, skills, and masked secrets" {
     h.redraw()
 
     let cmds = ui.Cmds.new<Msg>()
-    apply_pure(mut h.model, Msg.SelectTab { nav: nav(1, "page/root/shell/tabs") }, mut cmds)
+    apply_pure(mut h.model, Msg.SelectTab { nav: nav(TAB_REPOS, "page/root/shell/tabs") }, mut cmds)
     h.redraw()
     assert h.model.tab == TAB_REPOS
     apply_pure(mut h.model, Msg.SetField { field: "repo_query", text: "blood" }, mut cmds)
     assert h.model.filtered_repos().len() == 1
     assert h.model.filtered_repos()[0].name == "blood_lab"
 
-    // Switch to Skills (index 2) and ask for a dry sync
-    apply_pure(mut h.model, Msg.SelectTab { nav: nav(2, "page/root/shell/tabs") }, mut cmds)
+    // Switch to Skills tab and ask for a dry sync
+    apply_pure(mut h.model, Msg.SelectTab { nav: nav(TAB_SKILLS, "page/root/shell/tabs") }, mut cmds)
     h.redraw()
     assert h.click("page/root/shell/body/skills_tab/sync_bar/sync_skills/action")
     h.redraw()
     assert h.model.last_action == "skills:sync"
 
-    // Switch to Secrets (index 3): the names show, and no value is shown
-    apply_pure(mut h.model, Msg.SelectTab { nav: nav(3, "page/root/shell/tabs") }, mut cmds)
+    // Switch to Secrets tab: the names show, and no value is shown
+    apply_pure(mut h.model, Msg.SelectTab { nav: nav(TAB_SECRETS, "page/root/shell/tabs") }, mut cmds)
     h.redraw()
     assert h.model.filtered_secrets().len() == 2
     assert h.model.revealed_value.is_empty()
@@ -130,14 +130,14 @@ test "Model: secret tags are split, trimmed and without empty entries" {
 
 test "Model: an operation without its input says what is missing, and is not queued" {
     let m = sample_model()
-    assert m.problem_of(Op.SecretSet { key: "", value: "x", description: "", tags: [] }) == "A secret needs a name."
-    assert m.problem_of(Op.SecretSet { key: "test_key", value: "", description: "", tags: [] }) == "A secret needs a value."
-    assert m.problem_of(Op.SecretSet { key: "test_key", value: "v", description: "", tags: [] }).is_empty()
+    assert m.problem_of(Op.SecretSet { key: "", value: "x", description: "", tags: [], is_new: false }) == "A secret needs a name."
+    assert m.problem_of(Op.SecretSet { key: "test_key", value: "", description: "", tags: [], is_new: false }) == "A secret needs a value."
+    assert m.problem_of(Op.SecretSet { key: "test_key", value: "v", description: "", tags: [], is_new: false }).is_empty()
     assert m.problem_of(Op.KeepSet { service: "hero_router", commit: " ", note: "" }) == "A pin needs a commit."
     assert m.problem_of(Op.RepoCommit { name: "blood_lab", message: "" }) == "A commit needs a message."
 
     let cmds = ui.Cmds.new<Msg>()
-    apply_pure(mut m, Msg.Do { op: Op.SecretSet { key: "", value: "x", description: "", tags: [] } }, mut cmds)
+    apply_pure(mut m, Msg.Do { op: Op.SecretSet { key: "", value: "x", description: "", tags: [], is_new: false } }, mut cmds)
     assert m.pending.is_none()
     if m.notice is .Some(n) { assert n.title == "A secret needs a name." } else { assert false }
 }
@@ -152,7 +152,7 @@ test "Model: confirmation yes queues the call, no drops it" {
     assert m.pending.is_some()
 
     let n = sample_model()
-    apply_pure(mut n, Msg.Ask { what: Confirm.PushRepo { name: "blood_lab" } }, mut cmds)
+    apply_pure(mut n, Msg.Ask { what: Confirm.MakePublic { repo: "blood_code/blood_lab" } }, mut cmds)
     apply_pure(mut n, Msg.ConfirmNo, mut cmds)
     assert n.confirm.is_none()
     assert n.pending.is_none()
@@ -160,8 +160,10 @@ test "Model: confirmation yes queues the call, no drops it" {
 }
 
 test "Model: every destructive action maps to its call" {
-    assert Op.label(Confirm.op(Confirm.CleanApps)) == "apps:clean"
-    assert Op.label(Confirm.op(Confirm.PushRepo { name: "r" })) == "repo:push:r"
+    assert Op.label(Confirm.op(Confirm.CleanApps { names: [] })) == "apps:clean"
+    assert Op.label(Confirm.op(Confirm.Push { req: lab.repo.RepoPushReq { name: "r" } })) == "start:push:r"
+    assert Op.label(Confirm.op(Confirm.Reset { names: ["a", "b"] })) == "start:reset:a,b"
+    assert Op.label(Confirm.op(Confirm.TurnService { name: "s", action: "stop" })) == "service:stop:s"
     assert Op.label(Confirm.op(Confirm.KillService { name: "s" })) == "service:kill:s"
     assert Confirm.label(Confirm.DeleteSecret { key: "k" }) == "Delete"
 }
@@ -177,25 +179,25 @@ test "Model: a secret value is shown only until the window hides it or changes t
 
     m.revealed_key = "FORGE_TOKEN"
     m.revealed_value = "test-value"
-    apply_pure(mut m, Msg.SelectTab { nav: nav(3, "page/root/shell/tabs") }, mut cmds)
+    apply_pure(mut m, Msg.SelectTab { nav: nav(TAB_SECRETS, "page/root/shell/tabs") }, mut cmds)
     assert m.revealed_value.is_empty()
 }
 
 test "Model: build flags and picked apps decide the build request" {
     let m = sample_model()
-    assert m.flag_on("install")
-    assert m.flag_on("restart")
+    assert m.build_request().restart
+    assert !m.build_request().install
     assert !m.flag_on("release")
     assert m.build_request().names.is_empty()
 
     let cmds = ui.Cmds.new<Msg>()
     apply_pure(mut m, Msg.ToggleFlag { key: "release" }, mut cmds)
-    apply_pure(mut m, Msg.ToggleFlag { key: "install" }, mut cmds)
+    apply_pure(mut m, Msg.SetField { field: "build_after", text: "install" }, mut cmds)
     apply_pure(mut m, Msg.ToggleApp { name: "hbiz" }, mut cmds)
     let req = m.build_request()
     assert req.release
-    assert !req.install
-    assert req.restart
+    assert req.install
+    assert !req.restart
     assert req.names.len() == 1
     assert req.names[0] == "hbiz"
 
@@ -211,11 +213,82 @@ test "Model: refresh asks hlab to be read again" {
     assert m.last_action == "refresh"
 }
 
-test "Model: a text field changes by its key, and an unknown key changes nothing" {
+test "Model: a text field changes by its key, and another key goes to the form" {
     let m = sample_model()
     let cmds = ui.Cmds.new<Msg>()
     apply_pure(mut m, Msg.SetField { field: "tools_dir", text: "/x" }, mut cmds)
-    apply_pure(mut m, Msg.SetField { field: "no_such_field", text: "y" }, mut cmds)
+    apply_pure(mut m, Msg.SetField { field: "clone_repo", text: "y" }, mut cmds)
     assert m.tools_dir == "/x"
+    assert m.text_of("clone_repo") == "y"
+    assert m.text_of("other").is_empty()
     assert m.repo_query.is_empty()
+}
+
+priv fn say(mut m: Model, field: str, text: str) {
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.SetField { field: field.clone(), text: text.clone() }, mut cmds)
+}
+
+test "Model: a reset, a delete and a public repo are asked for only after the name is typed again" {
+    let m = sample_model()
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.Ask { what: Confirm.Reset { names: ["hboard"] } }, mut cmds)
+    assert m.confirm.is_none()
+    assert m.notice.is_some()
+    say(mut m, "reset_sure", "core")
+    apply_pure(mut m, Msg.Ask { what: Confirm.Reset { names: ["hboard"] } }, mut cmds)
+    assert m.confirm.is_none()
+    say(mut m, "reset_sure", "hboard")
+    apply_pure(mut m, Msg.Ask { what: Confirm.Reset { names: ["hboard"] } }, mut cmds)
+    assert m.confirm.is_some()
+
+    let n = sample_model()
+    apply_pure(mut n, Msg.Ask { what: Confirm.DeleteRepo { repo: "test_org/test_repo" } }, mut cmds)
+    assert n.confirm.is_none()
+    say(mut n, "forge_sure", "test_org/test_repo")
+    apply_pure(mut n, Msg.Ask { what: Confirm.DeleteRepo { repo: "test_org/test_repo" } }, mut cmds)
+    assert n.confirm.is_some()
+    // To hide one again needs no such care.
+    assert m.problem_of(Op.RepoVisibility { repo: "test_org/other", public: false }).is_empty()
+    assert !m.problem_of(Op.RepoVisibility { repo: "test_org/other", public: true }).is_empty()
+}
+
+test "Model: a push with changes needs a message, a dry run and a clean repo do not" {
+    let m = sample_model()
+    assert !m.problem_of(Op.Start { what: Start.Push { req: m.push_request("hero_router") } }).is_empty()
+    assert m.problem_of(Op.Start { what: Start.Push { req: m.push_request("blood_lab") } }).is_empty()
+    assert !m.problem_of(Op.Start { what: Start.Push { req: m.push_request("") } }).is_empty()
+    let cmds = ui.Cmds.new<Msg>()
+    apply_pure(mut m, Msg.ToggleFlag { key: "push_dry" }, mut cmds)
+    assert m.problem_of(Op.Start { what: Start.Push { req: m.push_request("hero_router") } }).is_empty()
+}
+
+test "Model: the buttons of Deployments work on what was typed, or else on the chosen one" {
+    let m = sample_model()
+    assert m.deployment_names() == ["workstation"]
+    say(mut m, "deployment", "core")
+    assert m.deployment_names() == ["core"]
+    say(mut m, "dep_names", "hboard, hdocs")
+    assert m.deployment_names() == ["hboard", "hdocs"]
+}
+
+test "Harness: every tab draws, and Tasks shows the end of what a running task says" {
+    let m = sample_model()
+    m.deployments = [lab.deployments.Deployment { name: "workstation", about: "all", extends: "core", members: ["hlab"], usual: true }]
+    m.tasks = [lab.tasks.Task { id: "test1", command: "hlab build hboard", state: "running", running: true }]
+    m.task = "test1"
+    m.task_log = "one\ntwo"
+    m.found = [lab.repo.ForgeRepo { full_name: "test_org/test_repo", private: true, description: "", clone_url: "", default_branch: "" }]
+    let h = poraui.scene.Harness.open<Model, Msg>(m, 1180.0, 800.0, true)
+    let cmds = ui.Cmds.new<Msg>()
+    for i in 0..10 {
+        apply_pure(mut h.model, Msg.SelectTab { nav: nav(i, "page/root/shell/tabs") }, mut cmds)
+        h.redraw()
+        assert h.model.tab == i
+    }
+    assert h.speak("page/root/shell/body/tasks_tab/open/log/lines/l_1").contains("two")
+    assert h.click("page/root/shell/body/tasks_tab/open/head/stop/action")
+    h.redraw()
+    assert h.model.confirm.is_some()
+    assert last_lines("a\nb\nc\n", 2) == "b\nc"
 }

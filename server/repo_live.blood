@@ -14,7 +14,36 @@ priv fn resolve_dir(paths: lab_core.Paths, name: str) -> str needs { std.sys.Fs 
     hit.path
 }
 
-pub layer RepoApi.Live(paths: lab_core.Paths): RepoApi needs { std.sys.Fs, std.sys.Process } {
+priv fn to_forge(r: lab_repo.ForgeRepo) -> ForgeRepo {
+    ForgeRepo { full_name: r.full_name.clone(), description: r.description.clone(), private: r.private, clone_url: r.clone_url.clone(), default_branch: r.default_branch.clone() }
+}
+
+/// `hlab ARGS` in a process of its own, for what it says: only that one talks to the Forge, and it has the login.
+priv fn asked(paths: lab_core.Paths, args: Vec<str>) -> str needs { std.sys.Process } fails { rpcbin.Fault } {
+    let out = std.sys.Process.run_status(std.sys.Command { args: args.clone(), timeout_ns: 60_000_000_000, ..std.sys.command("${paths.bin}/hlab") }) catch { std.sys.IoError { kind, .. } => fail lab.background_fault("cannot run hlab: $kind") }
+    if !(out.status is .Code(0)) { fail lab.background_fault(if out.stderr.trim().is_empty() { out.stdout.trim() } else { out.stderr.trim() }) }
+    out.stdout.clone()
+}
+
+/// The names that the Forge is asked for go to a command line.
+priv fn proper(name: str) fails { rpcbin.Fault } {
+    let why = lab.name_trouble([name.clone()])
+    if why != "" { fail lab.background_fault(why) }
+}
+
+priv fn one_forge(text: str) -> ForgeRepo fails { rpcbin.Fault } {
+    to_forge(std.json.decode<lab_repo.ForgeRepo>(text) catch { e => fail lab.background_fault("cannot read what hlab says of the repo: ${e.format()}") })
+}
+
+/// Why this is not deleted; empty when it is. The name is given twice: a wrong click must not do it.
+pub fn delete_refusal(req: RepoDeleteReq) -> str {
+    let parts = req.repo.split("/")
+    if parts.len() != 2 || parts[0] == "" || parts[1] == "" { return "needs ORG/NAME" }
+    if req.sure != req.repo { return "deletes ${req.repo} from the Forge for good: give its name once more" }
+    ""
+}
+
+pub layer RepoApi.Live(paths: lab_core.Paths): RepoApi needs { std.sys.Fs, std.sys.Process, std.sys.Net } {
     fn repo_list() -> std.Vec<RepoItem> fails { rpcbin.Fault } {
         let out: std.Vec<RepoItem> = []
         for r in lab_repo.scan_local_repos(paths.code) { out.push(to_item(r)) }
@@ -56,5 +85,67 @@ pub layer RepoApi.Live(paths: lab_core.Paths): RepoApi needs { std.sys.Fs, std.s
         // With all the checks of `hlab repo push`.
         let rep = lab_repo.push_repo(dir, lab_repo.PushOptions {}, false) catch { lab_repo.RepoError { text } => fail rpcbin.Fault { status: 1, code: -32001, text } }
         rep.summary
+    }
+
+    fn repo_switch(req: RepoSwitchReq) -> str fails { rpcbin.Fault } {
+        let dir = resolve_dir(paths, req.name)?
+        lab_repo.switch_branch(dir, req.branch.trim(), req.create) catch { lab_repo.RepoError { text } => fail lab.background_fault(text) }
+        lab_repo.run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"]) catch { lab_repo.RepoError { text } => fail lab.background_fault(text) }
+    }
+
+    fn repo_push_start(req: RepoPushReq) -> str fails { rpcbin.Fault } {
+        if req.name != "" { let _ = resolve_dir(paths, req.name)? }
+        lab.in_background(paths, if req.name == "" { [] } else { [req.name.clone()] }, lab.push_words(req))?
+    }
+
+    fn repo_pull_start(name: str) -> str fails { rpcbin.Fault } {
+        if name == "" { return lab.in_background(paths, [], ["repo", "pull", "--all"])? }
+        lab.in_background(paths, [name.clone()], ["repo", "pull", name.clone()])?
+    }
+
+    fn repo_clone_start(repo: str) -> str fails { rpcbin.Fault } {
+        lab.in_background(paths, [repo.clone()], ["repo", "clone", repo.clone()])?
+    }
+
+    fn repo_find(req: RepoFindReq) -> std.Vec<ForgeRepo> fails { rpcbin.Fault } {
+        let args: Vec<str> = ["repo", "find", "--json", "--limit", "${if req.limit == 0 { 50 } else { req.limit }}", "--search=${req.text.trim()}"]
+        if req.org.trim() != "" { args.push("--org=${req.org.trim()}") }
+        let text = asked(paths, args)?
+        let hits = std.json.decode<Vec<lab_repo.ForgeRepo>>(text) catch { e => fail lab.background_fault("cannot read what hlab found: ${e.format()}") }
+        let out: std.Vec<ForgeRepo> = []
+        for r in hits { out.push(to_forge(r)) }
+        out
+    }
+
+    fn repo_info(name: str) -> ForgeRepo fails { rpcbin.Fault } {
+        proper(name)?
+        one_forge(asked(paths, ["repo", "info", name.clone(), "--json"])?)?
+    }
+
+    fn repo_user() -> ForgeUser fails { rpcbin.Fault } {
+        let text = asked(paths, ["repo", "user", "--json"])?
+        let u = std.json.decode<lab_repo.ForgeUser>(text) catch { e => fail lab.background_fault("cannot read who we are on the Forge: ${e.format()}") }
+        ForgeUser { login: u.login.clone(), full_name: u.full_name.clone() }
+    }
+
+    fn repo_new_start(req: RepoNewReq) -> str fails { rpcbin.Fault } {
+        lab.in_background(paths, [req.repo.clone()], lab.new_words(req))?
+    }
+
+    fn repo_visibility(req: RepoVisibilityReq) -> ForgeRepo fails { rpcbin.Fault } {
+        proper(req.repo)?
+        let why = lab.visibility_refusal(req.repo, lab.Visibility { public: req.public, private: !req.public, yes: req.sure == req.repo })
+        if why != "" { fail lab.background_fault(why) }
+        let args: Vec<str> = ["repo", "visibility", req.repo.clone(), "--json"]
+        for w in (if req.public { ["--public", "--yes"] } else { ["--private", "--yes"] }) { args.push(w.clone()) }
+        one_forge(asked(paths, args)?)?
+    }
+
+    fn repo_delete(req: RepoDeleteReq) -> bool fails { rpcbin.Fault } {
+        proper(req.repo)?
+        let why = delete_refusal(req)
+        if why != "" { fail lab.background_fault(why) }
+        let _ = asked(paths, ["repo", "delete", req.repo.clone(), "--remote", "--yes"])?
+        true
     }
 }

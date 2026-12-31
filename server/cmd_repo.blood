@@ -182,17 +182,21 @@ priv fn pull_all(repos: [lab_repo.LocalRepo]) -> u8 needs { std.sys.Process, std
     if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not pulled: ${std.text.join(bad, ", ")}"); 1 }
 }
 
-/// What the Forge does or knows.
+/// What is asked of the visibility of a repo.
+@derive(Copy)
+pub struct Visibility { pub public: bool = false, pub private: bool = false, pub yes: bool = false }
+
 /// Why `hlab repo visibility` is not done as it was asked; empty when it can be.
-priv fn visibility_refusal(repo: str, public: bool, private: bool, yes: bool) -> str {
+pub fn visibility_refusal(repo: str, ask: Visibility) -> str {
     let parts = repo.split("/")
     // In full: a wrong guess would show the world another repo.
     if parts.len() != 2 || parts[0] == "" || parts[1] == "" { return "needs ORG/NAME" }
-    if public == private { return "--public or --private" }
-    if public && !yes { return "shows $repo with its whole history to everybody, and what was seen cannot be taken back: say --public --yes" }
+    if ask.public == ask.private { return "--public or --private" }
+    if ask.public && !ask.yes { return "shows $repo with its whole history to everybody, and what was seen cannot be taken back: say --public --yes" }
     ""
 }
 
+/// What the Forge does or knows.
 priv fn forge_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client } fails { lab_repo.RepoError }
 {
@@ -204,7 +208,7 @@ priv fn forge_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
     }
     if sub == "delete" && a.word(0).split("/").len() != 2 { return usage("repo $sub", "needs ORG/NAME") }
     if sub == "visibility" {
-        let no = visibility_refusal(a.word(0), a.has("--public"), a.has("--private"), a.has("--yes"))
+        let no = visibility_refusal(a.word(0), Visibility { public: a.has("--public"), private: a.has("--private"), yes: a.has("--yes") })
         if no != "" { return usage("repo visibility", no) }
     }
     if a.has("--public") && a.has("--private") { return usage("repo new", "--public or --private") }
