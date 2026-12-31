@@ -46,7 +46,7 @@ priv fn repo_words(sub: str) -> Option<(Vec<str>, Vec<str>, u64)> {
     .Some(r)
 }
 
-priv fn cmd_repo(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client, std.tasks.Tasks } {
+priv fn cmd_repo(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, std.sys.Clock, http.Client, std.tasks.Tasks } {
     if args.len() < 2 { return usage("repo", "needs a command") }
     let sub = args[1].clone()
     let .Some((switches, values, most)) = repo_words(sub) else { return usage("repo", "does not know `$sub`") }
@@ -67,7 +67,7 @@ priv fn with_text(repos: [lab_repo.LocalRepo], text: str) -> Vec<lab_repo.LocalR
 }
 
 priv fn repo_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client, std.tasks.Tasks } fails { lab_repo.RepoError }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, std.sys.Clock, http.Client, std.tasks.Tasks } fails { lab_repo.RepoError }
 {
     let repos = lab_repo.scan_local_repos(p.code)
     let json = a.has("--json")

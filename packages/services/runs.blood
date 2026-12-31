@@ -1,0 +1,79 @@
+/// The runs of a fleet push (`hlab repo push --all`): one hero_proc run, a job per repo, at most RUN_MAX_JOBS at once.
+namespace lab_services
+
+/// The start of the name of a fleet push's run; the name gets a time after it, so each push has its own run.
+pub const PUSH_RUN: str = "hlab-push-all"
+/// The jobs of one run at once: as the Rust lab.
+pub const RUN_MAX_JOBS: u64 = 20
+/// The tag of the jobs of a fleet push. Quiet: this terminal shows each result, so hero_proc does not tell the owner too.
+pub const PUSH_TAG: str = "git-workflow"
+
+/// One job of a run: `args` for `hlab`, in `dir`.
+pub struct RunJob {
+    pub name: str,
+    pub dir: str,
+    pub args: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct RunJobRow {
+    pub sid: str = "",
+    pub status: str = "",
+    pub error: str = "",
+}
+
+@derive(std.Json)
+pub struct RunJobSpec { pub name: str = "" }
+
+@derive(std.Json)
+pub struct RunJobInfo {
+    pub job: RunJobRow,
+    pub spec: RunJobSpec,
+}
+
+/// A run as hero_proc says it: its state and its jobs.
+@derive(std.Json)
+pub struct RunState {
+    pub state: str = "",
+    pub jobs: Vec<RunJobInfo> = [],
+}
+
+@derive(std.Json)
+priv struct RunLine { pub line: str = "" }
+
+/// Whether a run or a job is at its end, and will not change again.
+pub fn run_is_over(state: str) -> bool {
+    let ends: Vec<str> = ["succeeded", "failed", "cancelled"]
+    ends.contains(state)
+}
+
+/// The JSON of one job, as `run_quick_submit` takes it. `PATH` is passed on: a job starts with the environment of hero_proc.
+priv fn job_spec(job: RunJob, bin: str, path: str) -> str {
+    let script = "exec ${quoted(bin)}"
+    for a in job.args { script.push(" ${quoted(a)}") }
+    let env = if path == "" { "{}" } else { "{\"PATH\":${std.json.encode(path)}}" }
+    "{\"name\":${std.json.encode(job.name)},\"script\":${std.json.encode(script)},\"interpreter\":\"bash\",\"dir\":${std.json.encode(job.dir)},\"env\":$env,\"timeout_ms\":10800000,\"depends_on\":[],\"tags\":[${std.json.encode(PUSH_TAG)}],\"description\":${std.json.encode(typed(job.args))},\"stop_signal\":\"SIGTERM\",\"stop_timeout_ms\":10000,\"health_checks\":[],\"log_level_max\":5,\"tty\":false,\"is_process\":false,\"singleton\":false}"
+}
+
+/// Submits the run and its jobs; the sid of the run. The jobs go on when this terminal is gone.
+pub fn run_submit(paths: lab_core.Paths, run: str, jobs: Vec<RunJob>, bin: str, path: str) -> str needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
+    let specs: Vec<str> = []
+    for j in jobs { specs.push(job_spec(j, bin.clone(), path.clone())) }
+    let spec = "{\"name\":${std.json.encode(run)},\"jobs\":[${std.text.join(specs, ",")}],\"max_concurrency\":${RUN_MAX_JOBS},\"cleanup_on_success\":false,\"archive_on_finish\":false,\"dependencies\":[],\"service_sid\":\"\",\"tags\":[${std.json.encode(PUSH_TAG)},\"quiet\"],\"inputs\":\"\"}"
+    let raw = call_proc(paths, "jobs", "run_quick_submit", "{\"spec\":$spec}")?
+    std.json.decode<str>(raw) catch { e => fail ServicesError { text: "hero_proc did not say which run it made: ${e.format()}" } }
+}
+
+/// The run of this name as hero_proc has it; `.None` when there is none, or hero_proc does not answer.
+pub fn run_state(paths: lab_core.Paths, run: str) -> Option<RunState> needs { std.sys.Net, std.sys.Unix } {
+    let raw = call_proc(paths, "jobs", "run_status", "{\"sid\":${std.json.encode(run)}}") catch { _ => return Option.None }
+    let st = std.json.decode<RunState>(raw) catch { _ => return Option.None }
+    Option.Some(st)
+}
+
+/// The lines a job has printed so far, the last `lines` of them.
+pub fn job_lines(paths: lab_core.Paths, sid: str, lines: u64) -> Vec<str> needs { std.sys.Net, std.sys.Unix } {
+    let raw = call_proc(paths, "jobs", "job_logs", "{\"req\":{\"sid\":${std.json.encode(sid)},\"lines\":$lines}}") catch { _ => return [] }
+    let some = std.json.decode<Vec<RunLine>>(raw) catch { _ => return [] }
+    [l.line.clone() for l in some]
+}

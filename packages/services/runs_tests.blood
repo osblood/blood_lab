@@ -1,0 +1,26 @@
+namespace lab_services
+
+test "runs: a run as hero_proc says it is read, with each job's sid and name" {
+    let raw = "{\"sid\":\"r1\",\"name\":\"git-workflow-push-all\",\"state\":\"running\",\"jobs\":[{\"job\":{\"sid\":\"j1\",\"name\":\"amicus_ui\",\"status\":\"succeeded\",\"error\":\"\"},\"stat\":{},\"spec\":{\"name\":\"amicus_ui\"}},{\"job\":{\"sid\":\"j2\",\"name\":\"blood_lib\",\"status\":\"running\",\"error\":\"\"},\"stat\":{},\"spec\":{\"name\":\"blood_lib\"}}]}"
+    let st = std.json.decode<RunState>(raw)?
+    assert st.state == "running"
+    assert st.jobs.len() == 2
+    assert st.jobs[0].spec.name == "amicus_ui" && st.jobs[0].job.sid == "j1" && st.jobs[0].job.status == "succeeded"
+    assert st.jobs[1].job.status == "running"
+}
+
+test "runs: a run or a job is over when it succeeded, failed or was cancelled" {
+    assert run_is_over("succeeded") && run_is_over("failed") && run_is_over("cancelled")
+    assert !run_is_over("running") && !run_is_over("pending") && !run_is_over("")
+}
+
+test "runs: the job spec is the hlab command in its repo, with the PATH it was given" {
+    let text = job_spec(RunJob { name: "blood_lib", dir: "/c/blood_lib", args: ["repo", "push", "blood_lib", "--no-dependents"] }, "/b/hlab", "/usr/bin:/bin")
+    let spec = std.json.Cursor.new(std.bytes.of_str(text))
+    assert spec.str_or("name", "")? == "blood_lib"
+    assert spec.str_or("script", "")? == "exec '/b/hlab' 'repo' 'push' 'blood_lib' '--no-dependents'"
+    assert spec.str_or("dir", "")? == "/c/blood_lib"
+    assert text.contains("\"env\":{\"PATH\":\"/usr/bin:/bin\"}")
+    assert text.contains("\"tags\":[\"git-workflow\"]")
+    assert spec.str_or("description", "")? == "hlab repo push blood_lib --no-dependents"
+}

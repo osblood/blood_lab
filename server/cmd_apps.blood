@@ -221,41 +221,143 @@ priv fn pushed_by_lab(prog: str, dir: str, opts: lab_repo.PushOptions) -> str ne
     "pushed by lab_rust: ${lab_repo.run_git(dir, ["log", "-1", "--format=%h %s"])?}"
 }
 
-/// `hlab repo push --all`: every checkout with something to push, the Blood repos first, and of those poraui and blood_lib.
-priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool, forge: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+/// The arguments of one repo's push in a job of the fleet: as `hlab repo push NAME`, without its dependents.
+priv fn push_args(name: str, opts: lab_repo.PushOptions) -> Vec<str> {
+    let a: Vec<str> = ["repo", "push", name.clone(), "--no-dependents"]
+    if opts.message.trim() != "" { a.push("--message"); a.push(opts.message.clone()) }
+    if opts.branch != "" { a.push("--branch"); a.push(opts.branch.clone()) }
+    if opts.hotfix { a.push("--hotfix") }
+    if opts.force { a.push("--force") }
+    a
+}
+
+/// One repo, here. A Rust repo goes to the Rust `lab`, which looks after its pins and its format.
+priv fn push_here(p: lab_core.Paths, name: str, opts: lab_repo.PushOptions) -> Result<str, lab_repo.RepoError> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.tasks.Tasks } {
+    let dir = "${p.code}/$name"
+    if lab_build.detect_kind(dir) is .Rust && lab_rust() is .Some(prog) { return try pushed_by_lab(prog, dir, opts) }
+    match (try lab_repo.push_repo(dir, opts, false)) { .Ok(r) => .Ok("${r.summary}"), .Err(e) => .Err(e) }
+}
+
+/// The fleet as one hero_proc run: a job per repo, at most RUN_MAX_JOBS at once, and what each job says as it says it.
+/// The repos that failed, with why. `.None`: the run was not started, and nothing was pushed.
+priv fn push_fleet(p: lab_core.Paths, names: Vec<str>, opts: lab_repo.PushOptions) -> Option<Vec<(str, str)>> needs { std.sys.Env, std.sys.Net, std.sys.Unix, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
+    // A run of its own for each push: what an earlier one printed stays in hero_proc.
+    let run = "${lab_services.PUSH_RUN}-${std.time.wall_ns()}"
+    let jobs: Vec<lab_services.RunJob> = []
+    for n in names { jobs.push(lab_services.RunJob { name: n.clone(), dir: "${p.code}/$n", args: push_args(n.clone(), opts) }) }
+    let path = std.sys.Env.var("PATH") ?? ""
+    let sid = lab_services.run_submit(p, run.clone(), jobs, "${p.bin}/hlab", path) catch {
+        lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("✗ hero_proc did not take the run: $text"); return Option.None }
+    }
+    command_line.say("→ ${names.len()} repo(s) through hero_proc as run `$run`, max ${lab_services.RUN_MAX_JOBS} at once; their output follows here, and they keep going if this terminal closes (then: `hero_proc run logs $sid --follow`)")
+    let seen: Map<str, u64> = Map.new()
+    let last: Map<str, str> = Map.new()
+    let shown: u64 = std.u64.MAX
+    let finished: Vec<lab_services.RunJobInfo> = []
+    // A job that is over has its last lines read once more, and then not again.
+    let closed: Set<str> = Set.new()
+    while true {
+        let .Some(st) = lab_services.run_state(p, sid.clone()) else { break }
+        for j in st.jobs {
+            let name = j.spec.name.clone()
+            if closed.contains(name.clone()) { continue }
+            let lines = lab_services.job_lines(p, j.job.sid.clone(), 1_000_000)
+            let from = seen.lookup(name.clone()) ?? 0
+            for i in from..lines.len() { command_line.say("[$name] ${lines[i]}") }
+            if lines.len() > 0 { let _ = last.insert(name.clone(), lines[lines.len() - 1].clone()) }
+            let _ = seen.insert(name.clone(), lines.len())
+            if lab_services.run_is_over(j.job.status) { let _ = closed.insert(name.clone()) }
+        }
+        let n: u64 = 0
+        for j in st.jobs { if lab_services.run_is_over(j.job.status) { n += 1 } }
+        if n != shown { command_line.say("  $n/${names.len()} done"); shown = n }
+        finished = st.jobs.clone()
+        if lab_services.run_is_over(st.state) { break }
+        let _ = (try std.tasks.sleep(std.time.seconds(1)))
+    }
+    let failed: Vec<(str, str)> = []
+    for name in names {
+        let found = false
+        for j in finished.clone() {
+            if j.spec.name != name { continue }
+            found = true
+            if j.job.status != "succeeded" {
+                let why = last.lookup(name.clone()) ?? (if j.job.error == "" { "${j.job.status}" } else { j.job.error.clone() })
+                failed.push((name.clone(), why))
+            }
+        }
+        if !found { failed.push((name.clone(), "not in the run $sid any more: see `hero_proc run logs $sid`")) }
+    }
+    .Some(failed)
+}
+
+/// `hlab repo push --all`: every checkout with something to push. poraui and blood_lib go first, here, one at a time: every Blood
+/// repo is built with them, so when one of them fails the Blood repos are not pushed. The others go as one hero_proc run
+/// (push_fleet); without hero_proc, one at a time here.
+priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool, forge: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } {
     let bad: Vec<str> = []
     let here: Vec<str> = [r.name.clone() for r in lab_repo.scan_local_repos(p.code)]
     let first = lab_build.known_blood_repos()
-    let rust = lab_rust()
     let idle: u64 = 0
-    let stopped = ""
-    for name in push_order(first, here) {
+    let left: u64 = 0
+    let todo: Vec<str> = []
+    for name in push_order(first, here.clone()) {
         let dir = "${p.code}/$name"
-        let label = lab_core.pad_right(name, 20)
         match (try lab_repo.has_work(dir)) {
             .Ok(true) => (),
             .Ok(false) => { idle += 1; continue },
             .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("✗ $name: $text"); bad.push(name.clone()); continue },
         }
         // Not ours to push: somebody else's repo, or one that is nowhere yet.
+        let label = lab_core.pad_right(name, 20)
         let url = lab_repo.run_git(dir, ["remote", "get-url", "origin"]) ?? ""
-        if url == "" { command_line.say("- $label left alone: it has no remote yet (hlab repo new ORG/$name)"); continue }
-        if remote_host(url) != remote_host(forge) { command_line.say("- $label left alone: it is of ${remote_host(url)}"); continue }
-        let kind = lab_build.detect_kind(dir)
-        // They are built with the newest of what could not be pushed.
-        if stopped != "" && kind is .Blood { std.sys.Stdio.eprintln("✗ $name: not pushed, because $stopped is not"); bad.push(name.clone()); continue }
-        let done: Result<str, lab_repo.RepoError> = if !dry && kind is .Rust && rust is .Some(prog) { try pushed_by_lab(prog, dir, opts) } else {
-            match (try lab_repo.push_repo(dir, opts, dry)) { .Ok(r) => .Ok("${r.summary}"), .Err(e) => .Err(e) }
+        if url == "" { command_line.say("- $label left alone: it has no remote yet (hlab repo new ORG/$name)"); left += 1; continue }
+        if remote_host(url) != remote_host(forge) { command_line.say("- $label left alone: it is of ${remote_host(url)}"); left += 1; continue }
+        todo.push(name.clone())
+    }
+    if dry {
+        for name in todo {
+            let label = lab_core.pad_right(name, 20)
+            match (try lab_repo.push_repo("${p.code}/$name", opts, true)) {
+                .Ok(r) => command_line.say(" $label ${r.summary}"),
+                .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("✗ $name: $text"); bad.push(name.clone()) },
+            }
         }
-        match done {
-            .Ok(text) => command_line.say("${if dry { " " } else { "✓" }} $label $text"),
-            .Err(lab_repo.RepoError { text }) => {
-                std.sys.Stdio.eprintln("✗ $name: $text")
-                if name == "poraui" || name == "blood_lib" { stopped = name.clone() }
-                bad.push(name.clone())
-            },
+        command_line.say("${here.len()} repo(s) in ${p.code}: $idle with nothing to push, $left left alone")
+        return if bad.is_empty() { 0 } else { 1 }
+    }
+    let stopped = ""
+    let rest: Vec<str> = []
+    for name in todo {
+        if name != "poraui" && name != "blood_lib" { rest.push(name.clone()); continue }
+        if stopped != "" { std.sys.Stdio.eprintln("✗ $name: not pushed, because $stopped is not"); bad.push(name.clone()); continue }
+        match push_here(p, name, opts) {
+            .Ok(text) => command_line.say("✓ ${lab_core.pad_right(name, 20)} $text"),
+            .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("✗ $name: $text"); stopped = name.clone(); bad.push(name.clone()) },
         }
     }
-    command_line.say("${here.len()} repos in ${p.code}, $idle with nothing to push")
+    let fleet: Vec<str> = []
+    for name in rest {
+        // They are built with the newest of what could not be pushed.
+        if stopped != "" && lab_build.detect_kind("${p.code}/$name") is .Blood { std.sys.Stdio.eprintln("✗ $name: not pushed, because $stopped is not"); bad.push(name.clone()); continue }
+        fleet.push(name.clone())
+    }
+    let started: Option<Vec<(str, str)>> = if fleet.len() > 1 && lab_services.proc_alive(p) { push_fleet(p, fleet.clone(), opts) } else { Option.None }
+    match started {
+        .Some(failed) => {
+            for (name, why) in failed { std.sys.Stdio.eprintln("✗ $name: $why"); bad.push(name.clone()) }
+        },
+        .None => {
+            for name in fleet {
+                match push_here(p, name, opts) {
+                    .Ok(text) => command_line.say("✓ ${lab_core.pad_right(name, 20)} $text"),
+                    .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("✗ $name: $text"); bad.push(name.clone()) },
+                }
+            }
+        },
+    }
+    let failed_n = bad.len()
+    let synced = here.len() - failed_n - left
+    command_line.say("hlab repo push: ${here.len()} repo(s): $synced synced, $failed_n failed, $left left alone ($idle with nothing to push)")
     if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not pushed: ${std.text.join(bad, ", ")}"); 1 }
 }
