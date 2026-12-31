@@ -42,6 +42,7 @@ pub fn known_blood_apps() -> Vec<BloodApp> {
         BloodApp { app: "hagent", repo: "blood_agent", service: "blood_agent", server: "hagent", binaries: ["hagent"], old: ["blood_agent"] },
         // It has no short name yet: its program is named as its service.
         BloodApp { app: "blood_buildmaster", repo: "blood_buildmaster", service: "blood_buildmaster", server: "blood_buildmaster", binaries: ["blood_buildmaster"] },
+        BloodApp { app: "hbuilder", repo: "blood_builder", service: "blood_builder", server: "hbuilder", binaries: ["hbuilder"], standby: true },
         BloodApp { app: "hreflex", repo: "blood_reflex", service: "blood_reflex", server: "hreflex", binaries: ["hreflex"], standby: true },
         BloodApp { app: "hproc", repo: "blood_proc", service: "blood_proc", server: "hproc", binaries: ["hproc"], standby: true },
         BloodApp { app: "hsal", repo: "blood_system_sal", service: "blood_system_sal", server: "hsal", binaries: ["hsal"], standby: true },
