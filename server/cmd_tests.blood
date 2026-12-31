@@ -15,6 +15,12 @@ test "of a piped value only the end of the line goes" {
     assert without_line_end("") == ""
 }
 
+test "push --all goes through every checkout, once, and what others are built with first" {
+    assert push_order(["poraui", "blood_lib", "blood_lab"], ["blood_db", "blood_lab", "blood_lib", "hero_db"]) == ["blood_lib", "blood_lab", "blood_db", "hero_db"]
+    for url in ["https://forge.ourworld.tf/a/b.git", "https://x@forge.ourworld.tf/a/b", "git@forge.ourworld.tf:a/b.git", "ssh://git@forge.ourworld.tf:22/a/b"] { assert remote_host(url) == "forge.ourworld.tf" }
+    assert remote_host("https://github.com/a/b") == "github.com"
+}
+
 test "each command has help" {
     for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "deployments", "install", "update", "reset", "service", "services", "proc", "keep", "tools", "agent"] { assert help_of(c) is .Some(_) }
     assert help_of("bogus") is .None

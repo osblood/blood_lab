@@ -1,0 +1,24 @@
+namespace lab_repo
+
+test "the answer of a model becomes a commit message" {
+    assert clean_message("```\nCommit message: \"fix(repo): scope the commit\"\n\n* honour paths\nCo-Authored-By: X <x@y>\n```") == .Some("fix(repo): scope the commit\n\n- honour paths")
+    assert clean_message("update the sync code.") == .Some("chore: update the sync code")
+    assert clean_message("```\n```").is_none() && clean_message("").is_none() && clean_message("feat(x):").is_none()
+    let long = clean_message("feat(repo): ${"word ".repeat(30)}") ?? ""
+    assert long.starts_with("feat(repo): word") && long.len() <= 72 && long.ends_with("word")
+    let many = clean_message("feat: x\n${"- b\n".repeat(9)}") ?? ""
+    assert many.lines().len() == 7
+}
+
+test "without a model the files make the message" {
+    let files = staged_files("M\tpackages/repo/git.blood\nA\tlogo.png\nR090\ta.md\tb.md", "10\t2\tpackages/repo/git.blood\n-\t-\tlogo.png\n1\t0\ta.md => b.md")
+    assert files.len() == 3 && files[1].binary && files[2].path == "b.md" && files[2].status == "R"
+    assert plain_message("x", files) == "chore(repo): update 3 files (+11 -2)\n\n- packages/repo/git.blood (+10 -2)\n- b.md (+1 -0)\n- logo.png (binary)"
+    assert plain_message("x", staged_files("A\tdocs/a.md", "3\t0\tdocs/a.md")).starts_with("docs(docs): add 1 file (+3 -0)")
+}
+
+test "what the model reads has an end, and small changes are whole" {
+    let big = "diff --git a/big b/big\n${"+é line\n".repeat(20000)}"
+    let text = digest("Repository: x\n", staged_files("M\tbig\nM\tsmall", "20000\t0\tbig\n1\t0\tsmall"), "${big}diff --git a/small b/small\n+the small one\n")
+    assert text.len() <= 40_000 && text.contains("+the small one") && text.contains("M +20000 -0 big") && text.contains("... cut")
+}

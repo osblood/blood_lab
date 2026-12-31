@@ -198,21 +198,64 @@ priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys
     if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not good: ${std.text.join(bad, ", ")}"); 1 }
 }
 
-/// `hlab repo push --all`: every Blood repo with something to push, blood_lib first.
-priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+/// What `hlab repo push --all` goes through: the Blood repos in the order that the build farm needs, then every other checkout here.
+priv fn push_order(first: Vec<str>, here: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in first { if here.contains(n) && !out.contains(n) { out.push(n.clone()) } }
+    for n in here { if !out.contains(n) { out.push(n.clone()) } }
+    out
+}
+
+/// The host of the address of a remote, also of `git@host:org/name`, without its port.
+priv fn remote_host(url: str) -> str { lab_core.host_of(url.trim()).split(":")[0].clone() }
+
+/// The Rust `lab` pushes a Rust repo: it looks after its pins and its format. What depends on it is not built for each, as in `lab repo push --all`.
+priv fn pushed_by_lab(prog: str, dir: str, opts: lab_repo.PushOptions) -> str needs { std.sys.Process } fails { lab_repo.RepoError } {
+    if opts.branch != "" && lab_repo.run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])? != opts.branch { fail lab_repo.RepoError { text: "is not on branch ${opts.branch}" } }
+    let args: Vec<str> = ["repo", "push", "--no-dependents"]
+    if opts.message.trim() != "" { args.push("--message=${opts.message}") }
+    if opts.hotfix { args.push("--hotfix") }
+    if opts.force { args.push("--force") }
+    let out = std.sys.Process.run_status(std.sys.Command { args: args, cwd: dir.clone(), timeout_ns: 1_800_000_000_000, ..std.sys.command(prog) }) catch { std.sys.IoError { kind, .. } => fail lab_repo.RepoError { text: "cannot run $prog: $kind" } }
+    if !(out.status is .Code(0)) { fail lab_repo.RepoError { text: "${out.stdout}${out.stderr}".trim().clone() } }
+    "pushed by lab_rust: ${lab_repo.run_git(dir, ["log", "-1", "--format=%h %s"])?}"
+}
+
+/// `hlab repo push --all`: every checkout with something to push, the Blood repos first, and of those poraui and blood_lib.
+priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool, forge: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     let bad: Vec<str> = []
-    for name in lab_build.known_blood_repos() {
+    let here: Vec<str> = [r.name.clone() for r in lab_repo.scan_local_repos(p.code)]
+    let first = lab_build.known_blood_repos()
+    let rust = lab_rust()
+    let idle: u64 = 0
+    let stopped = ""
+    for name in push_order(first, here) {
         let dir = "${p.code}/$name"
-        if !(std.sys.Fs.exists("$dir/.git") ?? false) { continue }
-        match (try lab_repo.push_repo(dir, opts, dry)) {
-            .Ok(r) => command_line.say("${if r.pushed { "✓" } else { " " }} ${lab_core.pad_right(name, 20)} ${r.summary}"),
+        let label = lab_core.pad_right(name, 20)
+        match (try lab_repo.has_work(dir)) {
+            .Ok(true) => (),
+            .Ok(false) => { idle += 1; continue },
+            .Err(lab_repo.RepoError { text }) => { std.sys.Stdio.eprintln("✗ $name: $text"); bad.push(name.clone()); continue },
+        }
+        // Not ours to push: somebody else's repo, or one that is nowhere yet.
+        let url = lab_repo.run_git(dir, ["remote", "get-url", "origin"]) ?? ""
+        if url == "" { command_line.say("- $label left alone: it has no remote yet (hlab repo new ORG/$name)"); continue }
+        if remote_host(url) != remote_host(forge) { command_line.say("- $label left alone: it is of ${remote_host(url)}"); continue }
+        let kind = lab_build.detect_kind(dir)
+        // They are built with the newest of what could not be pushed.
+        if stopped != "" && kind is .Blood { std.sys.Stdio.eprintln("✗ $name: not pushed, because $stopped is not"); bad.push(name.clone()); continue }
+        let done: Result<str, lab_repo.RepoError> = if !dry && kind is .Rust && rust is .Some(prog) { try pushed_by_lab(prog, dir, opts) } else {
+            match (try lab_repo.push_repo(dir, opts, dry)) { .Ok(r) => .Ok("${r.summary}"), .Err(e) => .Err(e) }
+        }
+        match done {
+            .Ok(text) => command_line.say("${if dry { " " } else { "✓" }} $label $text"),
             .Err(lab_repo.RepoError { text }) => {
                 std.sys.Stdio.eprintln("✗ $name: $text")
-                // The others are built with the newest of these.
-                if name == "poraui" || name == "blood_lib" { return 1 }
+                if name == "poraui" || name == "blood_lib" { stopped = name.clone() }
                 bad.push(name.clone())
             },
         }
     }
+    command_line.say("${here.len()} repos in ${p.code}, $idle with nothing to push")
     if bad.is_empty() { 0 } else { std.sys.Stdio.eprintln("not pushed: ${std.text.join(bad, ", ")}"); 1 }
 }

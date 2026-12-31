@@ -48,7 +48,7 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 | `hlab service NAME[,NAME] <--download\|--update> [--no-start]` | Get the built programs of a deployment or an app from the build master, and start them. Nothing is built here. `--update` waits for the build of the last commit |
 | `hlab service NAME[,NAME] <status\|start\|stop\|restart\|kill\|logs>` | One service of `hero_proc`, or all of a deployment; also `--VERB` and `VERB NAME`. `logs` takes `--lines N` and `--follow` |
 | `hlab services [--running\|--failed] [--json]` | All services |
-| `hlab repo <list\|status\|path\|coderoot\|pull\|commit\|push\|branch\|branches\|clone\|find\|info\|user\|new\|delete>` | Checkouts and the Forge. `branch BRANCH [NAME]` goes to a branch, `push --all` pushes every Blood repo, `blood_lib` first |
+| `hlab repo <list\|status\|path\|coderoot\|pull\|commit\|push\|branch\|branches\|clone\|find\|info\|user\|new\|delete>` | Checkouts and the Forge. `branch BRANCH [NAME]` goes to a branch, `push --all` pushes every checkout of our Forge, `blood_lib` first. Without `-m` a model writes the message, or else the list of files does |
 | `hlab secrets <status\|list\|get\|show\|set\|delete\|exists\|unlock>` | The encrypted secrets of `hero_router` |
 | `hlab skills <sync\|check\|validate\|list\|get\|show\|find\|search-*>` | Skills of `hero_skills` and `blood_skills` |
 | `hlab keep <list\|set\|clear>` | What `lab` must not update by itself: `$PATH_VAR/lab/keeps.toml`, the same file and format as `lab keep` |
@@ -96,7 +96,6 @@ On purpose not as in `lab`:
 | `repo visibility ORG/NAME --private`, or `--public --yes` | has no such command | what was public once cannot be taken back, so that asks for `--yes` |
 | `repo pull` is fast-forward only | commits local work and merges | nothing is committed unasked |
 | `repo branch B` takes local work along | commits and pushes it first | same |
-| `repo push` with changes needs `-m` | makes a message with a model | who changes something says why |
 | `repo list` shows the checkouts here | asks the Forge | `repo find` asks the Forge |
 | `service NAME status` gives 3 when it does not run | gives 0 | a script can ask it |
 | `secrets set FORGE_TOKEN` is refused | also sets login and email | lab does it |

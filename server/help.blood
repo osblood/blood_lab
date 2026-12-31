@@ -41,9 +41,10 @@ priv fn help_of(cmd: str) -> Option<str> {
   path NAME [--allow-missing] | coderoot
   pull [NAME | --all]                 fast-forward only: local work is never committed or lost. ORG/NAME that is
                                       not here is cloned, and a NAME that only one repo on the Forge has
-  commit [NAME] [MESSAGE] [-m MESSAGE]
+  commit [NAME] [MESSAGE] [-m MESSAGE]   without a MESSAGE a model writes it, or else the list of files does
   push [NAME | --all] [-m MESSAGE] [--dry-run] [--hotfix] [--force] [--branch NAME] [--json]
-                                      commit all and push. --all: every Blood repo, blood_lib first
+                                      commit all and push; without -m the message is made, as for commit.
+                                      --all: every checkout here that is of our Forge, blood_lib first
   branch BRANCH [NAME] [--force]      go to BRANCH; local work goes along (lab commits and pushes it first).
                                       --force: make it here when the Forge has none
   branch | branches [NAME] [--json]   which there are

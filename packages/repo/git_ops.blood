@@ -6,6 +6,8 @@ pub struct PushOptions {
     pub hotfix: bool = false,
     pub force: bool = false,
     pub branch: str = "",
+    /// The socket of hero_router, for a message when none is given. Empty: only the list of files makes it.
+    pub router: str = "",
 }
 
 @derive(std.Json)
@@ -73,16 +75,18 @@ pub fn switch_branch(dir: str, branch: str, create: bool) needs { std.sys.Proces
     let _ = run_git(dir, args)?
 }
 
-/// Safe commit (stage all changes if dirty) without pushing.
-pub fn commit_repo(dir: str, message: str) -> bool needs { std.sys.Process } fails { RepoError } {
-    let st = run_git(dir, ["status", "--porcelain"])?
-    if st.is_empty() { return false }
-    if message.trim().is_empty() {
-        fail RepoError { text: "working tree in $dir is dirty — pass -m <message> to commit" }
-    }
+/// Commits all that changed, without a push, and gives the first line of the message; empty when there was nothing.
+/// Without a `message` one is made (`written_message`), with the hero_router at `router`.
+pub fn commit_repo(dir: str, message: str, router: str) -> str needs { std.sys.Process, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { RepoError } {
+    let status = run_git_raw(dir, ["status", "--porcelain", "-uall"])?
+    if status.trim().is_empty() { return "" }
+    // Without a message this goes to a model too, so it is looked at here and not only at a push.
+    let secrets = secret_files(status)
+    if !secrets.is_empty() { fail RepoError { text: "$dir would commit secrets: ${std.text.join(secrets, ", ")}" } }
     let _ = run_git(dir, ["add", "-A"])?
-    let _ = run_git(dir, ["commit", "-m", message.clone()])?
-    true
+    let text = if message.trim().is_empty() { written_message(dir, router)? } else { message.clone() }
+    let _ = run_git(dir, ["commit", "-m", text.clone()])?
+    text.trim().lines()[0].clone()
 }
 
 /// Why this checkout can not be committed as it is, or nothing.
@@ -113,9 +117,17 @@ priv fn ahead(dir: str, a: str, b: str) -> u64 needs { std.sys.Process } fails {
     std.num.parse_u64(run_git(dir, ["rev-list", "--count", "$b..$a"])?) catch { _ => fail RepoError { text: "cannot compare $a and $b in $dir" } }
 }
 
+/// Whether there is something to commit or to push, by what is known here: the Forge is not asked.
+pub fn has_work(dir: str) -> bool needs { std.sys.Process } fails { RepoError } {
+    if !run_git(dir, ["status", "--porcelain"])?.is_empty() { return true }
+    let branch = run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?
+    if branch == "HEAD" { return false }
+    run_git(dir, ["branch", "-r", "--list", "origin/$branch"])?.is_empty() || ahead(dir, "HEAD", "origin/$branch")? > 0
+}
+
 /// Commits all, pushes, and looks whether it arrived. It stops at the first thing that is not sure, and never forces.
 /// `dry`: only says what it would do.
-pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { std.sys.Process, std.sys.Fs } fails { RepoError } {
+pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { std.sys.Process, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { RepoError } {
     let branch = run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?
     if branch == "HEAD" { fail RepoError { text: "$dir is on no branch" } }
     if opts.branch != "" && opts.branch != branch { fail RepoError { text: "$dir is on branch $branch, not ${opts.branch}" } }
@@ -134,14 +146,13 @@ pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { s
     let secrets = secret_files(status)
     if !secrets.is_empty() { fail RepoError { text: "$dir would push secrets: ${std.text.join(secrets, ", ")}" } }
     let unsaid = dirty && opts.message.trim().is_empty()
-    if unsaid && !dry { fail RepoError { text: "$dir has uncommitted changes — pass -m <message> to commit before push" } }
     if dry {
         let files = status.trim().lines().len()
-        return PushReport { repo: dir.clone(), branch, committed: false, pushed: false, head: head_sha(dir), summary: "would push: $files changed file(s), ${if is_new { "a new branch" } else { "${ahead(dir, "HEAD", there)?} commit(s), ${ahead(dir, there, "HEAD")?} behind" }}${if unsaid { "; needs -m MESSAGE" } else { "" }}${if dirty { "\n${status.trim_end()}" } else { "" }}" }
+        return PushReport { repo: dir.clone(), branch, committed: false, pushed: false, head: head_sha(dir), summary: "would push: $files changed file(s), ${if is_new { "a new branch" } else { "${ahead(dir, "HEAD", there)?} commit(s), ${ahead(dir, there, "HEAD")?} behind" }}${if unsaid { "; the message is made then" } else { "" }}${if dirty { "\n${status.trim_end()}" } else { "" }}" }
     }
     // It is built with the newest blood_lib, by the farm too: what it was made with here must be pushed.
     if std.sys.Fs.exists("$dir/lib.mk") ?? false { libs_pushed(dir)? }
-    let committed = commit_repo(dir, opts.message)?
+    let said = commit_repo(dir, opts.message, opts.router)?
     if !is_new && ahead(dir, there, "HEAD")? > 0 {
         let _ = run_git(dir, ["merge", "--no-edit", there.clone()]) catch { RepoError { text } => {
             let undone = (try run_git(dir, ["merge", "--abort"])) is .Ok(_)
@@ -153,7 +164,7 @@ pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { s
     let sha = head_sha(dir)
     let arrived = run_git(dir, ["ls-remote", "origin", "refs/heads/$branch"])?
     if sha == "" || !arrived.starts_with(sha) { fail RepoError { text: "pushed $dir, but the Forge has another commit on $branch: $arrived" } }
-    PushReport { repo: dir.clone(), branch: branch.clone(), committed, pushed: true, head: sha.clone(), summary: "pushed $branch ($sha)" }
+    PushReport { repo: dir.clone(), branch: branch.clone(), committed: said != "", pushed: true, head: sha.clone(), summary: "pushed $branch ($sha)${if said == "" { "" } else { ": $said" }}" }
 }
 
 priv fn libs_pushed(dir: str) needs { std.sys.Process } fails { RepoError } {

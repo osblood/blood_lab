@@ -46,7 +46,7 @@ priv fn repo_words(sub: str) -> Option<(Vec<str>, Vec<str>, u64)> {
     .Some(r)
 }
 
-priv fn cmd_repo(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client } {
+priv fn cmd_repo(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client, std.tasks.Tasks } {
     if args.len() < 2 { return usage("repo", "needs a command") }
     let sub = args[1].clone()
     let .Some((switches, values, most)) = repo_words(sub) else { return usage("repo", "does not know `$sub`") }
@@ -67,7 +67,7 @@ priv fn with_text(repos: [lab_repo.LocalRepo], text: str) -> Vec<lab_repo.LocalR
 }
 
 priv fn repo_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client } fails { lab_repo.RepoError }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, http.Client, std.tasks.Tasks } fails { lab_repo.RepoError }
 {
     let repos = lab_repo.scan_local_repos(p.code)
     let json = a.has("--json")
@@ -126,15 +126,15 @@ priv fn repo_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
         "commit" => {
             if a.has("--message") && a.words.len() > 1 { return usage("repo commit", "MESSAGE, or -m MESSAGE") }
             let dir = resolve_repo_dir(repos, target)?
-            let did = lab_repo.commit_repo(dir, a.value("--message") ?? a.word(1))?
-            command_line.say(if did { "✓ committed in $dir" } else { "nothing to commit in $dir" })
+            let said = lab_repo.commit_repo(dir, a.value("--message") ?? a.word(1), lab_secrets.router_sock(p))?
+            command_line.say(if said != "" { "✓ committed in $dir: $said" } else { "nothing to commit in $dir" })
         },
         "push" => {
-            let opts = lab_repo.PushOptions { message: a.value("--message") ?? "", hotfix: a.has("--hotfix"), force: a.has("--force"), branch: a.value("--branch") ?? "" }
+            let opts = lab_repo.PushOptions { message: a.value("--message") ?? "", hotfix: a.has("--hotfix"), force: a.has("--force"), branch: a.value("--branch") ?? "", router: lab_secrets.router_sock(p) }
             // The word `all` too, as before.
             if a.has("--all") || target == "all" {
                 if json { return usage("repo push", "--json goes with one repo") }
-                return push_all(p, opts, a.has("--dry-run"))
+                return push_all(p, opts, a.has("--dry-run"), forge_config(p).base_url)
             }
             let rep = lab_repo.push_repo(resolve_repo_dir(repos, target)?, opts, a.has("--dry-run"))?
             command_line.say(if json { std.json.encode(rep) } else { "${if a.has("--dry-run") { "[dry-run]" } else { "✓" }} ${rep.summary}" })
