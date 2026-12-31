@@ -40,8 +40,7 @@ pub fn known_blood_apps() -> Vec<BloodApp> {
         BloodApp { app: "hpub", repo: "blood_publisher", service: "blood_publisher", server: "hpub", binaries: ["hpub"], old: ["blood_publisher"], aliases: ["hpublisher"] },
         BloodApp { app: "hdocs", repo: "blood_doc_generator", service: "blood_doc_generator", server: "hdocs", binaries: ["hdocs", "hdocs_ui"], old: ["hdocs2", "hdocs2_ui", "blood_doc_generator"] },
         BloodApp { app: "hagent", repo: "blood_agent", service: "blood_agent", server: "hagent", binaries: ["hagent"], old: ["blood_agent"] },
-        // It has no short name yet: its program is named as its service.
-        BloodApp { app: "blood_buildmaster", repo: "blood_buildmaster", service: "blood_buildmaster", server: "blood_buildmaster", binaries: ["blood_buildmaster"] },
+        BloodApp { app: "hbuildmaster", repo: "blood_buildmaster", service: "blood_buildmaster", server: "hbuildmaster", binaries: ["hbuildmaster"], old: ["blood_buildmaster"] },
         BloodApp { app: "hbuilder", repo: "blood_builder", service: "blood_builder", server: "hbuilder", binaries: ["hbuilder"], standby: true },
         BloodApp { app: "hreflex", repo: "blood_reflex", service: "blood_reflex", server: "hreflex", binaries: ["hreflex"], standby: true },
         BloodApp { app: "hproc", repo: "blood_proc", service: "blood_proc", server: "hproc", binaries: ["hproc"], standby: true },

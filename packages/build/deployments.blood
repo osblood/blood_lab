@@ -20,7 +20,7 @@ pub fn known_deployments() -> Vec<Deployment> {
         Deployment { name: "workstation", about: "all that a person works with", extends: "core",
             members: ["hcommunicator", "hplanner", "hbiz", "hboard", "hpub"] },
         Deployment { name: "developer", about: "and what it takes to work on Hero itself", extends: "workstation",
-            members: ["hoschema", "blood_buildmaster", "ui_tools", "skills", "hreflex", "hproc", "hsal", "hindex", "hrouter", "hproxy", "hbuilder"] },
+            members: ["hoschema", "hbuildmaster", "ui_tools", "skills", "hreflex", "hproc", "hsal", "hindex", "hrouter", "hproxy", "hbuilder"] },
     ]
 }
 
