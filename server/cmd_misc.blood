@@ -42,7 +42,7 @@ priv fn cmd_init(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.
     let sock = lab_secrets.router_sock(p)
     let router_msg = match (try lab_secrets.status(sock)) {
         .Ok(st) => "alive (${st.count} secrets, locked=${st.locked})",
-        .Err(_) => "stopped (hlab service hero_router start)",
+        .Err(_) => "stopped (hlab service hrouter start)",
     }
     command_line.say("  hero_router: $router_msg")
 

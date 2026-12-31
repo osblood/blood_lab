@@ -59,7 +59,7 @@ Deployments compose cumulatively: each tier inherits all members of the tier bel
 | `minimal` | — | `hero_router` | 1 |
 | `core` | `minimal` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `hagent`, `hnav` | 8 |
 | `workstation` *(default)* | `core` | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` | 13 |
-| `developer` (`all`) | `workstation` | `hoschema`, `blood_buildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy`, `hbuilder` | 24 |
+| `developer` (`all`) | `workstation` | `hoschema`, `hbuildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy`, `hbuilder` | 24 |
 <!-- mdbooklet:avoid-break-end -->
 
 ```chart

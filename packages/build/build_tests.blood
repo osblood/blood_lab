@@ -159,7 +159,7 @@ test "a deployment has only what there is, each once, with what it extends first
         for m in all { assert lab_build.member(m).is_some() && !seen.contains(m); seen.push(m.clone()) }
     }
     let core = lab_build.members_of("core")
-    assert core[0] == "hero_router" && core.contains("hfoundry")
+    assert core[0] == "hrouter" && core.contains("hfoundry")
     assert lab_build.members_of("nothing").is_empty()
     // Each app is in one, but hlab, which is there before all of them.
     let all = lab_build.expand(["all"])?

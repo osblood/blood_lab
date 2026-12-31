@@ -99,10 +99,15 @@ pub fn service_action(paths: lab_core.Paths, name: str, action: str) -> str need
     call_proc(paths, "jobs", method, std.json.Writer.finish(move w))?
 }
 
-/// Read recent log lines for a service via `hero_proc` CLI.
+/// The command line of hero_proc: `hproc`, or `hero_proc` on a Hero with the one in Rust.
+pub fn proc_program(paths: lab_core.Paths) -> str needs { std.sys.Fs } {
+    for n in ["hproc", "hero_proc"] { if std.sys.Fs.exists("${paths.bin}/$n") ?? false { return "${paths.bin}/$n" } }
+    "hproc"
+}
+
+/// Read recent log lines for a service via the command line of hero_proc.
 pub fn service_logs(paths: lab_core.Paths, name: str, lines: u64) -> str needs { std.sys.Process, std.sys.Fs } fails { ServicesError } {
-    let bin = "${paths.bin}/hero_proc"
-    let prog = if std.sys.Fs.exists(bin) ?? false { bin } else { "hero_proc" }
+    let prog = proc_program(paths)
     let out = std.sys.Process.run_status(std.sys.Command {
         args: ["service", "logs", name.clone(), "-n", "$lines"],
         timeout_ns: 30_000_000_000,
@@ -116,10 +121,9 @@ pub fn service_logs(paths: lab_core.Paths, name: str, lines: u64) -> str needs {
 
 /// Shows the log of a service in this terminal, and with `follow` goes on until the caller stops it.
 pub fn show_logs(paths: lab_core.Paths, name: str, lines: u64, follow: bool) -> u8 needs { std.sys.Process, std.sys.Fs } fails { ServicesError } {
-    let bin = "${paths.bin}/hero_proc"
     let args: Vec<str> = ["service", "logs", name.clone(), "-n", "$lines"]
     if follow { args.push("-f") }
-    let c = std.sys.command(if std.sys.Fs.exists(bin) ?? false { bin } else { "hero_proc" })
+    let c = std.sys.command(proc_program(paths))
     c.args = args
     c.stdout = .Inherit
     c.stderr = .Inherit
