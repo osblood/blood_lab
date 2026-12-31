@@ -36,3 +36,11 @@ check-screens: ## Check the screens with both navigators, and that happs is the 
 	@rm -rf target/happ_check && mkdir -p target/happ_check && cp -r services/blood_lab/happs/lab target/happ_check/lab
 	@printf 'id = "hero.blood_lab"\nname = "lab"\nversion = 1\nentry = "views/main.hview"\n[needs]\nservices = ["blood_lab"]\nrpc = ["blood_lab.*.*"]\nmutating = true\n' > target/happ_check/lab/app.toml
 	@$(BIN)/hero_app check target/happ_check/lab
+
+##@ Documentation
+.PHONY: docs-check docs-build
+docs-check: ## Verify chapter order for the Blood Lab manual
+	@$(BIN)/hdocs check docs/blood_lab_manual
+
+docs-build: ## Build the Blood Lab manual (PDF and ebook) in strict mode
+	@$(BIN)/hdocs build docs/blood_lab_manual --strict

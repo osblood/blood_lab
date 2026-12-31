@@ -38,3 +38,12 @@ description  = "Audit of Rust hero_lab and architecture specification for recrea
 status       = "construction"
 content_type = "hero_doc"
 dependencies = []
+
+[[content]]
+name         = "blood_lab_manual"
+path         = "docs/blood_lab_manual"
+display      = "Blood Lab Manual"
+description  = "End-user manual for Blood Lab (hlab CLI, RPC service, hlab_ui, and hnav app)."
+status       = "ok"
+content_type = "hero_doc"
+dependencies = []
