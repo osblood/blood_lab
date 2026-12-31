@@ -437,7 +437,7 @@ priv fn step(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sy
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
         let router = rpcbin.router()
         let socket = rpcbin.socket_of(SERVICE)
         let shade = command_line.Shade.of(std.os.args())
