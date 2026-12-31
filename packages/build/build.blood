@@ -57,7 +57,7 @@ priv fn forge_base_url() -> str needs { std.sys.Env } {
     if raw.ends_with("/") { raw[0..raw.len() - 1].clone() } else { raw }
 }
 
-priv fn run_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Process } fails { BuildError } {
+pub fn run_step(dir: str, prog: str, args: Vec<str>) -> str needs { std.sys.Process } fails { BuildError } {
     let out = std.sys.Process.run_status(std.sys.Command {
         cwd: dir.clone(),
         args: args.clone(),

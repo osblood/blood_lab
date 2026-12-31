@@ -2,7 +2,7 @@
 
 Blood Lab (`hlab`) is the Hero workstation command-line tool, background RPC daemon, and visual control center written in Blood `0.0.28`. It gives developers and Hero operators one consistent interface to install deployments, supervise services, build and repair Blood applications, manage Git and Forgejo repositories, sync AI skills, and inspect encrypted secrets.
 
-## Two Programs, Three User Surfaces
+## Two Apps, Three User Surfaces
 
 Blood Lab separates execution from presentation so your workstation stays fast and resilient even while `hlab` itself is being updated:
 
@@ -16,7 +16,7 @@ Blood Lab separates execution from presentation so your workstation stays fast a
 
 Both visual surfaces share the exact same ten tabs (**Services**, **Deployments**, **Build**, **Apps**, **Repos**, **Skills**, **Secrets**, **Tools**, **System**, and **Tasks**) and talk exclusively to a running `hlab --start` daemon. Neither screen starts the server implicitly.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Blood Lab running inside Blood Navigator (hnav) on the Services tab, showing live hero_proc service counts, status badges, and one-click lifecycle actions." -->
+<!-- mdbooklet:image width="100%" align="center" caption="Blood Lab running inside Blood Navigator (hnav) on the Services tab, showing live hproc service counts, status badges, and one-click lifecycle actions." -->
 ![Blood Lab Services tab in hnav](./img/01_services.png)
 
 For users who prefer a dedicated desktop window outside Navigator, `hlab_ui` provides the same ten-tab workspace with a light/dark theme toggle and split-pane service log and pin inspection.
@@ -34,7 +34,7 @@ Blood Lab consolidates every routine Hero workstation operation into ten cohesiv
 | **Services** | Inspect every `hero_proc`-supervised service, filter by running/stopped/failed, start/stop/restart/kill services, tail logs, and pin versions with `keeps.toml`. |
 | **Deployments** | Verify workstation readiness across layered sets (`minimal`, `core`, `workstation`, `developer`), install missing apps, download prebuilt binaries, update installed stacks, or reset cleanly. |
 | **Build** | Compile local Blood repositories on this machine (`target/`), run `make check` or `make test`, install into `~/hero/bin`, restart services, and optionally run bounded AI-assisted build repair (`--repair` / `--fix`). |
-| **Apps** | Track all 19 canonical Blood applications (`h*` binaries), view installed vs. missing programs, and remove legacy binary names or stale `hero_proc` registrations safely. |
+| **Apps** | Track all 19 canonical Blood applications (`h*` binaries), view installed vs. missing apps, and remove legacy binary names or stale `hero_proc` registrations safely. |
 | **Repos** | Scan local checkouts in `$PATH_CODE`, inspect dirty states and branches, fast-forward pull, commit (with automatic message generation), push in dependency order (`poraui` and `blood_lib` first), and search or manage Forgejo repositories. |
 | **Skills** | Validate, search, read, and sync AI skill packs from `hero_skills` and `blood_skills` into local Claude and Antigravity directories. |
 | **Secrets** | Check `hero_router` secret store status, search metadata without leaking values, pipe new values safely via `stdin`, delete keys, and request browser unlock codes. |

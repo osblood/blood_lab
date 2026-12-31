@@ -47,6 +47,7 @@ priv fn brought(p: lab_core.Paths, a: lab_build.BloodApp, how: Bring) -> bool
     needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
 {
     if kept_tag(p, a) is .Some(tag) { command_line.say("  ${a.app} is kept at $tag: left as it is (hlab keep clear ${a.repo})"); return true }
+    if lab_build.rust_one(p, a) is .Some(old) { command_line.say("  $old in Rust does the work of ${a.app} here: left as it is. In its place: make take-over in ${a.repo}"); return true }
     if lab_build.is_from_rust(p, a.server) {
         command_line.say("  ${a.server} here is still the program of the Rust service: left as it is. To put the Blood one in its place: hlab build ${a.app} --restart")
         return true
@@ -240,6 +241,7 @@ priv fn downloaded(p: lab_core.Paths, names: Vec<str>, start: bool, newest: bool
         let (from, blood): (lab_build.Wanted, bool) = match lab_build.member(n) {
             .Some(.App { app }) => {
                 if kept_tag(p, app) is .Some(tag) { command_line.say("  $n is kept at $tag: left as it is (hlab keep clear ${app.repo})"); continue }
+                if lab_build.rust_one(p, app) is .Some(old) { command_line.say("  $old in Rust does the work of $n here: left as it is"); continue }
                 if lab_build.is_from_rust(p, app.server) { command_line.say("  ${app.server} here is still the program of the Rust service: left as it is"); continue }
                 (lab_build.Wanted { repo: "${app.org}/${app.repo}", binaries: app.binaries.clone(), branch: app.branch.clone(), head: newest }, true)
             },
@@ -326,6 +328,8 @@ priv fn settled(p: lab_core.Paths, c: Coming, start: bool) -> bool needs { std.s
                     command_line.say("  the window $what. $todo")
                 }
                 for b in c.fresh { lab_build.place(p, b)? }
+                // The supervisor takes its new program in place: all that it keeps runs on.
+                if app.app == "hproc" { if fresh && lab_services.proc_alive(p) { command_line.say("  ${lab_build.run_step("", "${p.bin}/hproc", ["--upgrade"])?.trim()}") }; return true }
                 if app.server != "" && (runs && fresh || !runs && start && !app.standby) {
                     if one_service(p, if runs { "restart" } else { "start" }, app.server, false) != 0 { return false }
                 }

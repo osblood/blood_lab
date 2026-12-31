@@ -36,7 +36,7 @@ blood_lab --stop                # stop gracefully on SIGTERM
 blood_lab --restart             # stop + start
 blood_lab --status              # check liveness (exit 3 if stopped)
 blood_lab --health              # RPC health check
-blood_lab --logs [--follow]     # tail hero_proc logs
+blood_lab --logs [--follow]     # tail hproc logs
 blood_lab --meta                # print embedded service metadata
 blood_lab --version             # print branch + commit (empty if dirty)
 blood_lab --ui [--debug NAME]   # open native BloodHeroUI desktop console

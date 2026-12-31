@@ -1,6 +1,6 @@
 /// Deployments: named sets of what a machine has. `hlab install`, `build`, `update` and `reset` take their names.
 ///
-/// They have the Blood program for each task that has one. Only the router (and hero_proc under it) is from Rust. The deployments of servers (operator, hub, depot, mos, router) have nothing in Blood: they are in `lab`.
+/// They have the Blood program for each task that has one. The deployments of servers (operator, hub, depot, mos, router) have nothing in Blood: they are in `lab`.
 namespace lab_build
 
 pub struct Deployment {
@@ -14,13 +14,13 @@ pub struct Deployment {
 
 pub fn known_deployments() -> Vec<Deployment> {
     [
-        Deployment { name: "minimal", about: "the router alone: what every service needs", members: ["hero_router"] },
+        Deployment { name: "minimal", about: "the router alone: what every service needs", members: ["hrouter"] },
         Deployment { name: "core", about: "files, repositories, books, documents, flows, the agent, and the Navigator", extends: "minimal",
             members: ["hero_reflex", "hfoundry", "hcode", "hdocs", "hoffice", "hagent", "hnav"] },
         Deployment { name: "workstation", about: "all that a person works with", extends: "core",
             members: ["hcommunicator", "hplanner", "hbiz", "hboard", "hpub"] },
         Deployment { name: "developer", about: "and what it takes to work on Hero itself", extends: "workstation",
-            members: ["hoschema", "hbuildmaster", "ui_tools", "skills", "hreflex", "hproc", "hsal", "hindex", "hrouter", "hproxy", "hbuilder"] },
+            members: ["hoschema", "hbuildmaster", "ui_tools", "skills", "hreflex", "hproc", "hsal", "hindex", "hproxy", "hbuilder"] },
     ]
 }
 
@@ -28,13 +28,12 @@ pub fn known_deployments() -> Vec<Deployment> {
 pub const USUAL: str = "workstation"
 
 /// A service with the name that all others ask for. It comes as a built program, also when the apps are built here.
-/// `hero_router` is from Rust, and `lab` updates it. `hero_reflex` is the program `hreflex` under that name: so it is
+/// `hero_reflex` is the program `hreflex` under that name: so it is
 /// that service, on its files (blood_reflex, `make take-over`).
 pub struct RustService { pub name: str, pub repo: str, pub program: str, pub blood: bool = false }
 
 pub fn rust_services() -> Vec<RustService> {
     [
-        RustService { name: "hero_router", repo: "lhumina_code/hero_router", program: "hero_router" },
         RustService { name: "hero_reflex", repo: "blood_code/blood_reflex", program: "hreflex", blood: true },
     ]
 }
@@ -246,22 +245,24 @@ pub fn remove_part(p: lab_core.Paths, x: ExtraPart, dry: bool) -> Vec<str> needs
 /// The supervisor under all services. It is brought when it is not here, and runs in screen, as `lab` does it.
 pub fn bring_proc(p: lab_core.Paths) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process } fails { BuildError } {
     if lab_services.proc_alive(p) { return "" }
-    if !is_program("${p.bin}/hero_proc") {
-        match fetch(p, Wanted { repo: "lhumina_code/hero_proc", binaries: [] }, "hero_proc", platform_word(machine()?, false)?)? {
-            .Later { text } => fail BuildError { text: "hero_proc is not built yet: $text" },
-            .Ready { .. } => place(p, "hero_proc")?,
+    // A Hero with the supervisor in Rust goes on with that one.
+    let name = if is_program("${p.bin}/hero_proc") { "hero_proc" } else { "hproc" }
+    if !is_program("${p.bin}/$name") {
+        match fetch(p, Wanted { repo: "blood_code/blood_proc", binaries: ["hproc"] }, "hproc", platform_word(machine()?, true)?)? {
+            .Later { text } => fail BuildError { text: "hproc is not built yet: $text" },
+            .Ready { .. } => place(p, "hproc")?,
             .Current => (),
         }
     }
-    let _ = run_step("", "screen", ["-dmS", "hero_proc", "${p.bin}/hero_proc", "--server"]) catch { BuildError { text } => fail BuildError { text: "$text\nscreen is needed to start hero_proc: sudo apt-get install screen" } }
+    let _ = run_step("", "screen", ["-dmS", name, "${p.bin}/$name", "--server"]) catch { BuildError { text } => fail BuildError { text: "$text\nscreen is needed to start hero_proc: sudo apt-get install screen" } }
     for _ in 0..40 { if lab_services.proc_alive(p) { return "✓ hero_proc runs" }; let _ = run_step("", "sleep", ["0.5"])? }
-    fail BuildError { text: "hero_proc is started and does not answer: screen -r hero_proc" }
+    fail BuildError { text: "hero_proc is started and does not answer: screen -r $name" }
 }
 
 /// Lets hero_proc start and keep a service of the platform that stands in its place.
 pub fn start_platform(p: lab_core.Paths, s: RustService, again: bool) needs { std.sys.Net, std.sys.Unix, std.sys.Process } fails { BuildError } {
     if s.blood { let _ = run_step("", "${p.bin}/${s.name}", [if again { "--restart" } else { "--start" }])?; return () }
-    let hp = "${p.bin}/hero_proc"
+    let hp = if is_program("${p.bin}/hproc") { "${p.bin}/hproc" } else { "${p.bin}/hero_proc" }
     if !(lab_services.service_names(p) ?? []).contains(s.name) {
         let _ = run_step("", hp, ["service", "add", s.name.clone()])?
         let _ = run_step("", hp, ["service", "add-job", s.name.clone(), s.name.clone(), "--exec", "${p.bin}/${s.name} --server"])?
