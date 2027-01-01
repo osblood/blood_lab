@@ -61,7 +61,7 @@ Both `hlab` and Rust `lab` share the exact same `$PATH_VAR/lab/keeps.toml` file.
 
 Use the **Build** tab to compile one or more Blood applications locally on your machine. Select target apps from the checklist (or enter a deployment name such as `core`), choose the post-build action (**Build only**, **Install**, **Install and start**, or **Install and restart**), toggle switches for pulling, tests, optimization, or check-only validation, and click **Build**.
 
-<!-- mdbooklet:image width="100%" align="center" caption="The Build tab in hnav showing build target selection, post-build actions, AI repair mode selector, option switches, and all 19 Blood app targets." -->
+<!-- mdbooklet:image width="100%" align="center" caption="The Build tab in hnav showing build target selection, post-build actions, AI repair mode selector, option switches, and the Blood app targets. The picture is from a version that knew 19 apps." -->
 ![Blood Lab Build tab in hnav](./img/03_build.png)
 
 Everyday build patterns from the CLI:
@@ -94,7 +94,7 @@ When `--repair` or `--fix` fixes a failing build or test, `hlab` leaves the edit
 
 The **Apps** tab tracks all 22 canonical Blood applications (`hoschema`, `hlab`, `hfoundry`, `hnav`, `hoffice`, `hbiz`, `hcommunicator`, `hplanner`, `hcode`, `hboard`, `hpub`, `hdocs`, `hagent`, `hbuildmaster`, plus standby services `hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hrouter`, and `hbuilder`). Each row shows its repository, live `hero_proc` state, installed binaries, and one-click **Update**, **Download**, and **Start/Restart** buttons.
 
-<!-- mdbooklet:image width="100%" align="center" caption="The Apps tab in hnav listing all 19 canonical Blood applications, their running states, installed binaries, and legacy cleanup controls." -->
+<!-- mdbooklet:image width="100%" align="center" caption="The Apps tab in hnav listing the Blood applications, their running states, installed binaries, and legacy cleanup controls. The picture is from a version that knew 19 apps." -->
 ![Blood Lab Apps tab in hnav](./img/04_apps.png)
 
 When Blood applications graduate from legacy binary or service names (for example `hboard_server` → `hboard`, or `hdocs2` → `hdocs`), clean them up safely without touching user data:

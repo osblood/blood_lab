@@ -1,80 +1,77 @@
 # Overview and Capabilities
 
-Blood Lab (`hlab`) is the Hero workstation command-line tool, background RPC daemon, and visual control center written in Blood `0.0.29`. It gives developers and Hero operators one consistent interface to install deployments, supervise services, build and repair Blood applications, manage Git and Forgejo repositories, sync AI skills, and inspect encrypted secrets.
+**Blood Lab is the one command that installs our apps, starts them, and keeps them up to date.** It also looks after the code they are made from, the secrets they need, and the skills for coding agents. The program is called `hlab`.
 
-> **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hlab` is one of them. It installs all the others, and keeps them up to date.
+> **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hlab` is one of them, and the one that you start with.
 
-## Two Apps, Three User Surfaces
+## Why we made it
 
-Blood Lab separates execution from presentation so your workstation stays fast and resilient even while `hlab` itself is being updated:
+Hero OS is many apps, each with its own repository. Without a tool you fetch each one, build it, put it in the right folder, start it, and remember which of them need which. Next week you do it again, because there is a new version. One is forgotten, and then something does not work and you do not know why.
 
-<!-- mdbooklet:avoid-break-start -->
-| Surface | Binary or Path | Purpose |
-|---|---|---|
-| **CLI and RPC Server** | `~/hero/bin/hlab` | Runs every workstation command directly in your terminal and exposes a 10-domain binary RPC daemon (`--server`) over `rpc_bin.sock`. Contains zero windowing code. |
-| **Navigator App (`hnav`)** | `services/blood_lab/happs2/lab/` | Ten-tab interactive workstation console embedded in `hlab` and rendered inside Blood Navigator (`hnav`) or Hero Navigator (`happs/lab/`). |
-| **Standalone GPU Window** | `~/hero/bin/hlab_ui` | Native desktop application built with PoraUI (`poraui.*`) that connects to the running `hlab` daemon over RPC without requiring a browser. |
-<!-- mdbooklet:avoid-break-end -->
+We had a tool for this already: `lab`, written in Rust. It was sometimes too helpful. To ask for a service by its name also installed it, and to fetch new code also committed your own work. So in `hlab` **looking changes nothing**, and each step has to be asked for.
 
-Both visual surfaces share the exact same ten tabs (**Services**, **Deployments**, **Build**, **Apps**, **Repos**, **Skills**, **Secrets**, **Tools**, **System**, and **Tasks**) and talk exclusively to a running `hlab --start` daemon. Neither screen starts the server implicitly.
-
-<!-- mdbooklet:image width="100%" align="center" caption="Blood Lab running inside Blood Navigator (hnav) on the Services tab, showing live hproc service counts, status badges, and one-click lifecycle actions." -->
-![Blood Lab Services tab in hnav](./img/01_services.png)
-
-For users who prefer a dedicated desktop window outside Navigator, `hlab_ui` provides the same ten-tab workspace with a light/dark theme toggle and split-pane service log and pin inspection.
-
-<!-- mdbooklet:image width="100%" align="center" caption="The standalone native PoraUI desktop window (hlab_ui) in light mode, connected live to hlab and hero_proc." -->
-![Blood Lab standalone native PoraUI window](./img/08_hlab_ui.png)
-
-## Core Capabilities
-
-Blood Lab consolidates every routine Hero workstation operation into ten cohesive areas:
-
-<!-- mdbooklet:avoid-break-start -->
-| Area | What You Can Do |
-|---|---|
-| **Services** | Inspect every `hero_proc`-supervised service, filter by running/stopped/failed, start/stop/restart/kill services, tail logs, and pin versions with `keeps.toml`. |
-| **Deployments** | Verify workstation readiness across layered sets (`minimal`, `core`, `workstation`, `developer`), install missing apps, download prebuilt binaries, update installed stacks, or reset cleanly. |
-| **Build** | Compile local Blood repositories on this machine (`target/`), run `make check` or `make test`, install into `~/hero/bin`, restart services, and optionally run bounded AI-assisted build repair (`--repair` / `--fix`). |
-| **Apps** | Track all 19 canonical Blood applications (`h*` binaries), view installed vs. missing apps, and remove legacy binary names or stale `hero_proc` registrations safely. |
-| **Repos** | Scan local checkouts in `$PATH_CODE`, inspect dirty states and branches, fast-forward pull, commit (with automatic message generation), push in dependency order (`poraui` and `blood_lib` first), and search or manage Forgejo repositories. |
-| **Skills** | Validate, search, read, and sync AI skill packs from `hero_skills` and `blood_skills` into local Claude and Antigravity directories. |
-| **Secrets** | Check `hero_router` secret store status, search metadata without leaking values, pipe new values safely via `stdin`, delete keys, and request browser unlock codes. |
-| **Tools** | Run `infocheck` repository manifest audits against `hero_repo.toml` and service layout rules. |
-| **System** | Bootstrap canonical Hero directories (`hlab init`), generate shell `PATH_*` exports (`hlab path`), jump to checkouts (`hlab cd`), and launch AI coding agents (`claude`, `kimi`, `agy`). |
-| **Tasks** | Monitor long-running builds, installs, downloads, clones, resets, and pushes executed as detached `hero_proc` jobs that survive closing the UI or upgrading `hlab`. |
-<!-- mdbooklet:avoid-break-end -->
-
-## Coexistence with Rust `lab`
-
-Blood Lab uses the same command vocabulary as the Rust `lab` CLI for all Blood repositories and can take its place at `~/.local/bin/lab` while keeping the Rust binary beside it as `lab_rust`. Any command that only the Rust tool supports—such as building or pushing a Rust repository, `lab builder`, `lab user`, `lab bf`, `lab release`, or `lab repo merge`—is transparently handed off to `lab_rust` with the original arguments.
-
-To switch `~/.local/bin/lab` to `hlab` (and switch back at any time):
+## What it does
 
 ```bash
-# Put hlab in place of lab while keeping Rust lab as lab_rust
-mv ~/.local/bin/lab ~/.local/bin/lab_rust
-ln -s ~/hero/bin/hlab ~/.local/bin/lab
-
-# Restore Rust lab if needed
-mv -f ~/.local/bin/lab_rust ~/.local/bin/lab
+hlab service workstation --download   # get the built apps of a workstation, and start them
+hlab services                         # what runs
+hlab install                          # the same set, built here from its code
+hlab update                           # what was built here to the last version
 ```
 
-### Intentional Safety Differences from `lab`
+| You can | With |
+|---|---|
+| install a set of apps, or one, and take them away again | `hlab install`, `hlab service NAME --download`, `hlab reset` |
+| start and stop services, and read what they say | `hlab service NAME start`, `logs` |
+| build and test an app from its code, and let an agent mend what does not build | `hlab build`, with `--repair` |
+| hold an app at one version | `hlab keep` |
+| fetch, commit and push many repositories, in the right order | `hlab repo` |
+| keep secrets, without showing them on the screen | `hlab secrets` |
+| give coding agents the skills for our tools, and start such an agent | `hlab skills`, `hlab agent` |
 
-Several subcommands intentionally adopt stricter, non-destructive defaults in `hlab`:
+All of this is also in a window, with ten tabs. There are two: an app inside the Navigator, and `hlab_ui`, a window of its own.
 
-<!-- mdbooklet:avoid-break-start -->
-| Operation | Behavior in `hlab` | Behavior in Rust `lab` | Why It Changed |
-|---|---|---|---|
-| `build --check` | Runs types, lint, and tests (`make check`) without building | Performs a dry run | Use `--dry-run` for dry runs; `--check` validates code. |
-| `service NAME` | Shows current status only | Installs and starts the service | Read-only inspection should never mutate state. |
-| `service NAME status` | Exits `0` if running, `3` if stopped | Exits `0` regardless | Allows reliable shell scripting and health checks. |
-| `repo pull` | Fast-forward only (`--ff-only`) | Auto-commits local work and merges | Local work is never committed or rewritten unasked. |
-| `repo branch NAME` | Carries uncommitted changes cleanly | Commits and pushes first | Keeps branch switching local and predictable. |
-| `repo list` | Lists local checkouts in `$PATH_CODE` | Queries the remote Forge | Use `hlab repo find` to query Forgejo remotely. |
-| `repo new ORG/NAME` | Creates a **private** repository by default | Creates public unless `-p` is passed | Prevents accidental publication; pass `--public` explicitly. |
-| `repo visibility` | Requires `--public --yes` to publish | Not available | Published Git history cannot be recalled once seen. |
-| `secrets set FORGE_TOKEN` | Refused with guidance to use `lab` | Also updates Git login and email | Keeps identity side effects in one place. |
-| `agent` | Launches `claude` by default | Launches `kimi` for one prompt | Pass `--kimi` or `--agy` to pick another agent. |
-<!-- mdbooklet:avoid-break-end -->
+<!-- mdbooklet:image width="100%" align="center" caption="Blood Lab inside the Navigator, on the tab Services: what runs, and the buttons to start and stop it." -->
+![Blood Lab Services tab in hnav](./img/01_services.png)
+
+<!-- mdbooklet:image width="100%" align="center" caption="The window hlab_ui, in light mode, with the same ten tabs." -->
+![Blood Lab standalone native PoraUI window](./img/08_hlab_ui.png)
+
+## How it fits together
+
+<!-- mdbooklet:image width="100%" align="center" caption="Who uses hlab, what it works with, and where things are" -->
+![You, hlab, the programs it works with, and your disk](svg/parts.svg)
+
+1. In a terminal `hlab` does the work itself. The two windows ask the same program, which then runs as a service: start it with `hlab --start`.
+2. `hproc` starts and watches all services. The manuals also call it by the name of its service, `hero_proc`. What takes long, such as a build, runs there as a **task**. It goes on when you close the window, and also when `hlab` itself is replaced.
+3. Code comes from the Forge, our server for Git. Apps that are built already come from the build master, `builds.twin.tf`.
+4. `hrouter` keeps the secrets, encrypted, and says who is calling.
+5. Everything is in one folder, `~/hero`.
+
+More in [Architecture](04_architecture.md).
+
+## What makes it different
+
+- **Looking changes nothing.** `hlab service NAME` shows a service, and does not install it. An option that it does not know is an error.
+- **Nothing is committed unless you ask**, and a new repository is private until you say otherwise. What was public once cannot be taken back.
+- **You can do it again.** `hlab install` does only what is missing or old. When nothing is, nothing happens.
+- **You need no compiler.** On Linux with an Intel or AMD processor, and on a Mac with Apple silicon, `--download` gets apps that are built already.
+- **It knows our apps, and only those.** For other software, use the package manager of your system. It has far more, and does that better.
+
+## How far it is
+
+- **It works:** installing, updating, services, builds, repositories, secrets and skills, from the terminal and from both windows.
+- **It knows 22 apps.** The newest ones, such as `hmusic`, are not on its list yet. Install those with the line on [their own page](https://bloodos.twin.tf/apps/).
+- **No ready apps for Linux on ARM.** There it builds everything from the code. A Mac with an Intel processor does not work: there is no Blood for it.
+- **For Rust it needs the old `lab`.** When that is there, `hlab` hands over what only `lab` can do. See [Take the place of the Rust lab](04_architecture.md#take-the-place-of-the-rust-lab).
+- **For a workstation, not for servers.** The sets of apps for servers are only in `lab`.
+
+## Where to go
+
+| You want to | Read |
+|---|---|
+| install it, and see it work in five minutes | [Getting started](02_getting_started.md) |
+| know how to do one thing, in the window or with a command | [Daily workflows](03_daily_workflows.md) |
+| know what is in each set of apps, and how it is made | [Architecture](04_architecture.md) |
+| look up a command or an exit code | [CLI reference](05_cli_reference.md) |
+| call it from your own program | the last chapter, with all schemas |

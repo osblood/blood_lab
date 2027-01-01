@@ -31,6 +31,16 @@ The repository is organized into reusable Blood library packages (`packages/*`),
 
 Keeping windowing and GPU libraries out of `hlab` ensures the CLI and background daemon start instantaneously, compile without graphics toolkits on headless Linux servers, and stay lightweight when invoked from shell scripts or `hero_proc`. Meanwhile, `hlab_ui` links PoraUI (`poraui.*`) and talks to `hlab` exclusively through the same `rpc_bin.sock` contract used by `hnav`.
 
+<!-- mdbooklet:avoid-break-start -->
+| Surface | Binary or Path | Purpose |
+|---|---|---|
+| **CLI and RPC Server** | `~/hero/bin/hlab` | Runs every workstation command directly in your terminal and exposes a 10-domain binary RPC daemon (`--server`) over `rpc_bin.sock`. Contains zero windowing code. |
+| **Navigator App (`hnav`)** | `services/blood_lab/happs2/lab/` | Ten-tab interactive workstation console embedded in `hlab` and rendered inside Blood Navigator (`hnav`) or Hero Navigator (`happs/lab/`). |
+| **Standalone GPU Window** | `~/hero/bin/hlab_ui` | Native desktop application built with PoraUI (`poraui.*`) that connects to the running `hlab` daemon over RPC without requiring a browser. |
+<!-- mdbooklet:avoid-break-end -->
+
+Both windows have the same ten tabs: **Services**, **Deployments**, **Build**, **Apps**, **Repos**, **Skills**, **Secrets**, **Tools**, **System** and **Tasks**. They talk only to a running `hlab --start`. Neither of them starts it.
+
 ## Ten-Domain Binary RPC Surface
 
 When started with `hlab --server` (or managed via `hlab --start`), Blood Lab binds `$PATH_SOCKETS/local/blood_lab/rpc_bin.sock`, authenticates local clients through `hero_router` sessions, and dispatches **64 typed RPC methods across 10 OSchema domains**. All read-only methods carry `@readonly` annotations so Hero Navigator can query them safely without mutating state.
@@ -93,5 +103,39 @@ When `~/.local/bin/lab` is symlinked to `~/hero/bin/hlab` and the Rust binary is
 - **Rust-only subcommands** (such as `repo merge`, `repo worktree`, `secrets share/export/import/rotate`, `proc start/stop/clean`, `tools deploycheck`, and `install rust/base/ai`) are forwarded transparently.
 - **Rust repository builds and pushes** (`hlab build <rust_repo>`, `hlab repo push <rust_repo>`, or build flags like `--farm` and `--locked`) detect `Cargo.toml` repositories and delegate to `lab_rust` automatically.
 - **Self-protection:** `lab self` is intentionally never delegated to `lab_rust`, preventing the Rust binary from overwriting the `hlab` symlink; update `hlab` using `hlab update hlab`.
+
+### Take the place of the Rust lab
+
+`hlab` has the same words as the Rust `lab`, for all Blood repositories.
+
+To switch `~/.local/bin/lab` to `hlab` (and switch back at any time):
+
+```bash
+# Put hlab in place of lab while keeping Rust lab as lab_rust
+mv ~/.local/bin/lab ~/.local/bin/lab_rust
+ln -s ~/hero/bin/hlab ~/.local/bin/lab
+
+# Restore Rust lab if needed
+mv -f ~/.local/bin/lab_rust ~/.local/bin/lab
+```
+
+### What `hlab` does differently, on purpose
+
+Several subcommands intentionally adopt stricter, non-destructive defaults in `hlab`:
+
+<!-- mdbooklet:avoid-break-start -->
+| Operation | Behavior in `hlab` | Behavior in Rust `lab` | Why It Changed |
+|---|---|---|---|
+| `build --check` | Runs types, lint, and tests (`make check`) without building | Performs a dry run | Use `--dry-run` for dry runs; `--check` validates code. |
+| `service NAME` | Shows current status only | Installs and starts the service | Read-only inspection should never mutate state. |
+| `service NAME status` | Exits `0` if running, `3` if stopped | Exits `0` regardless | Allows reliable shell scripting and health checks. |
+| `repo pull` | Fast-forward only (`--ff-only`) | Auto-commits local work and merges | Local work is never committed or rewritten unasked. |
+| `repo branch NAME` | Carries uncommitted changes cleanly | Commits and pushes first | Keeps branch switching local and predictable. |
+| `repo list` | Lists local checkouts in `$PATH_CODE` | Queries the remote Forge | Use `hlab repo find` to query Forgejo remotely. |
+| `repo new ORG/NAME` | Creates a **private** repository by default | Creates public unless `-p` is passed | Prevents accidental publication; pass `--public` explicitly. |
+| `repo visibility` | Requires `--public --yes` to publish | Not available | Published Git history cannot be recalled once seen. |
+| `secrets set FORGE_TOKEN` | Refused with guidance to use `lab` | Also updates Git login and email | Keeps identity side effects in one place. |
+| `agent` | Launches `claude` by default | Launches `kimi` for one prompt | Pass `--kimi` or `--agy` to pick another agent. |
+<!-- mdbooklet:avoid-break-end -->
 
 <!-- mdbooklet:page-break -->
