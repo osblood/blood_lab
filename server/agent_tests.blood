@@ -1,0 +1,51 @@
+namespace lab
+
+priv fn asked(words: Vec<str>) -> AgentAsk fails { lab_core.UsageError } {
+    let all: Vec<str> = ["agent"]
+    for w in words { all.push(w.clone()) }
+    read_agent(all)?
+}
+
+test "a number starts a model, and what comes after it is a task or goes to the program" {
+    let a = asked(["--kimi", "--model", "31", "--mcp", "forge"])?
+    assert a.prog == "kimi" && a.model == "31" && (a.mcp ?? "") == "forge" && a.pass.is_empty()
+    assert asked(["--claude", "--model=2", "fix it"])?.task == "fix it"
+    assert asked(["--claude", "--model", "2", "-y", "fix it"])?.task == "fix it"
+    let b = asked(["--claude", "--model", "2", "--resume", "abc"])?
+    assert b.task == "" && b.pass == ["--resume", "abc"]
+    assert asked(["--agy", "--model", "2", "--", "--model", "x"])?.pass == ["--model", "x"]
+    assert asked(["--kimi", "tell me"])?.pass == ["tell me"]
+}
+
+test "what cannot be done is refused before anything is started" {
+    assert (try asked(["--claude", "--model"])).is_err()
+    assert (try asked(["--agy", "--model", "1", "--mcp", "forge"])).is_err()
+    assert (try asked(["--claude", "--mcp", "forge"])).is_err()
+    assert (try asked(["--claude", "--model", "2", "--profile", "x"])).is_err()
+}
+
+test "the numbers are those of lab" {
+    assert [s.slot.clone() for s in claude_slots()] == ["0", "1", "2", "4", "6", "7", "8", "9", "10", "11", "12", "13", "14"]
+    assert [s.slot.clone() for s in kimi_slots()] == ["0", "1", "2", "10", "11", "12", "20", "21", "22", "30", "31", "32", "40"]
+    assert [s.slot.clone() for s in agy_slots()] == ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
+    // The label has a letter of two bytes, and the column must not shift.
+    assert kimi_table("/h").contains("  30  k3 · K3                        off \n")
+}
+
+test "mcp names" {
+    assert mcp_services("forge, hero_browser,browser")? == ["forge", "hero_browser"]
+    assert (try mcp_services("nope")).is_err()
+    assert (try mcp_services(",")).is_err()
+    assert mcp_json([]) == "{\n  \"mcpServers\": {}\n}"
+}
+
+test "the key of a provider of kimi" {
+    let c = "[providers.other]\napi_key = \"no\"\n[providers.local]\ntype = \"kimi\"\napi_key = \"yes\"\n[models.x]\n"
+    assert provider_key(c, "local") == "yes"
+    assert provider_key(c, "flint") == ""
+}
+
+test "kimi takes no --auto with a task" {
+    assert asks_one_thing(["--prompt=x"])
+    assert !asks_one_thing(["--prompts", "--verbose"])
+}

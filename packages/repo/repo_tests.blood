@@ -13,6 +13,15 @@ test "best_cd_match prefers exact then prefix then shortest substring" {
     assert hit2.name == "hero_lab"
 }
 
+test "best_cd_match takes the repo of that name before one that only begins with it" {
+    let repos = [
+        lab_repo.LocalRepo { name: "mycelium_dashboard_template_wip", path: "/c/mycelium_dashboard_template_wip" },
+        lab_repo.LocalRepo { name: "blood_mycelium", path: "/c/blood_mycelium" },
+    ]
+    let .Some(hit) = lab_repo.best_cd_match(repos, "mycelium") else { assert false; return () }
+    assert hit.name == "blood_mycelium"
+}
+
 test "resolve_unique refuses ambiguous matches" {
     let repos = [
         lab_repo.LocalRepo { name: "blood_lab", path: "/c/blood_lab" },

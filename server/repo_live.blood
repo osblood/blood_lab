@@ -43,7 +43,7 @@ pub fn delete_refusal(req: RepoDeleteReq) -> str {
     ""
 }
 
-pub layer RepoApi.Live(paths: lab_core.Paths): RepoApi needs { std.sys.Fs, std.sys.Process, std.sys.Net, std.tasks.Tasks } {
+pub layer RepoApi.Live(paths: lab_core.Paths): RepoApi needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Net, std.tasks.Tasks } {
     fn repo_list() -> std.Vec<RepoItem> fails { rpcbin.Fault } {
         let out: std.Vec<RepoItem> = []
         for r in lab_repo.scan_local_repos(paths.code) { out.push(to_item(r)) }

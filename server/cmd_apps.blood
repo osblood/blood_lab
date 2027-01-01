@@ -229,11 +229,12 @@ priv fn push_args(name: str, opts: lab_repo.PushOptions) -> Vec<str> {
     if opts.branch != "" { a.push("--branch"); a.push(opts.branch.clone()) }
     if opts.hotfix { a.push("--hotfix") }
     if opts.force { a.push("--force") }
+    if !opts.solve { a.push("--no-agent") }
     a
 }
 
 /// One repo, here. A Rust repo goes to the Rust `lab`, which looks after its pins and its format.
-priv fn push_here(p: lab_core.Paths, name: str, opts: lab_repo.PushOptions) -> Result<str, lab_repo.RepoError> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.tasks.Tasks } {
+priv fn push_here(p: lab_core.Paths, name: str, opts: lab_repo.PushOptions) -> Result<str, lab_repo.RepoError> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
     let dir = "${p.code}/$name"
     if lab_build.detect_kind(dir) is .Rust && lab_rust() is .Some(prog) { return try pushed_by_lab(prog, dir, opts) }
     match (try lab_repo.push_repo(dir, opts, false)) { .Ok(r) => .Ok("${r.summary}"), .Err(e) => .Err(e) }

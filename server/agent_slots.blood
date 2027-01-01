@@ -1,0 +1,204 @@
+/// The numbered models of `hlab agent --claude | --kimi | --agy`: the same numbers as the Rust lab, which has them in
+/// `hero_lab_agent/src/agent/{claude,agy}/quality.toml` and `hero_lab_lib/src/agent/kimi_cfg.rs`. Change both together.
+namespace lab
+
+pub struct ClaudeSlot {
+    pub slot: str,
+    pub name: str,
+    pub model: str,
+    pub provider: str = "claude",
+    /// Empty: Claude itself, with its own login.
+    pub url: str = "",
+    /// The setting with the token for `url`.
+    pub key: str = "",
+    /// The window of a model that Claude Code does not know; it would take 200k. 0: it knows.
+    pub window: u64 = 0,
+}
+
+pub fn claude_slots() -> Vec<ClaudeSlot> {
+    let router = "https://openrouter.ai/api"
+    [
+        ClaudeSlot { slot: "0", name: "haiku", model: "haiku" },
+        ClaudeSlot { slot: "1", name: "sonnet", model: "sonnet" },
+        ClaudeSlot { slot: "2", name: "opus", model: "opus" },
+        ClaudeSlot { slot: "4", name: "deepseek", model: "deepseek/deepseek-v4.1-flash", provider: "openrouter", url: router.clone(), key: "OPENROUTER_API_KEY", window: 1048576 },
+        ClaudeSlot { slot: "6", name: "minimax", model: "minimax/minimax-m2.7", provider: "openrouter", url: router.clone(), key: "OPENROUTER_API_KEY" },
+        ClaudeSlot { slot: "7", name: "nemotron", model: "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B", provider: "deepinfra", url: "https://api.deepinfra.com/v1/openai/chat/completions", key: "DEEPINFRA_API_KEY" },
+        ClaudeSlot { slot: "8", name: "gpt", model: "openai/gpt-5.4-nano", provider: "openrouter", url: router.clone(), key: "OPENROUTER_API_KEY" },
+        ClaudeSlot { slot: "9", name: "gemini", model: "~google/gemini-flash-latest", provider: "openrouter", url: router.clone(), key: "OPENROUTER_API_KEY" },
+        ClaudeSlot { slot: "10", name: "geminiflash", model: "google/gemini-2.5-flash-lite", provider: "openrouter", url: router.clone(), key: "OPENROUTER_API_KEY" },
+        ClaudeSlot { slot: "11", name: "groq", model: "moonshotai/kimi-k2-instruct-0905", provider: "groq", url: "https://api.groq.com/openai/v1/chat/completions", key: "GROQ_API_KEY" },
+        ClaudeSlot { slot: "12", name: "glm", model: "glm-5.3", provider: "zai", url: "https://api.z.ai/api/anthropic", key: "ZAI_API_KEY", window: 1048576 },
+        ClaudeSlot { slot: "13", name: "deepseekapi", model: "deepseek-flash", provider: "deepseek", url: "https://api.deepseek.com/anthropic", key: "DEEPSEEK_API_KEY", window: 1048576 },
+        ClaudeSlot { slot: "14", name: "mimo", model: "mimo-v2.6-pro", provider: "xiaomi", url: "https://token-plan-ams.xiaomimimo.com/anthropic", key: "MIMO_API_KEY", window: 1048576 },
+    ]
+}
+
+pub struct AgySlot { pub slot: str, pub name: str, pub model: str }
+
+pub fn agy_slots() -> Vec<AgySlot> {
+    [
+        AgySlot { slot: "1", name: "helium-medium", model: "gemini-helium-medium" },
+        AgySlot { slot: "2", name: "helium-high", model: "gemini-helium-high" },
+        AgySlot { slot: "3", name: "argon", model: "gemini-4-argon-medium" },
+        AgySlot { slot: "4", name: "neon", model: "gemini-4-neon-medium" },
+        AgySlot { slot: "5", name: "carbon", model: "gemini-4-carbon-medium" },
+        AgySlot { slot: "6", name: "carbon-high", model: "gemini-4-carbon-high" },
+        AgySlot { slot: "7", name: "claude-sonnet", model: "claude-sonnet-5-5-medium" },
+        AgySlot { slot: "8", name: "claude-opus", model: "claude-opus-5-5-medium" },
+        AgySlot { slot: "9", name: "flash", model: "gemini-4-neon-low" },
+    ]
+}
+
+/// `effort`: empty is no thinking.
+pub struct KimiSlot { pub slot: str, pub model: str, pub label: str, pub level: str, pub effort: str, pub note: str = "" }
+
+pub fn kimi_slots() -> Vec<KimiSlot> {
+    let out: Vec<KimiSlot> = []
+    let models: Vec<(u64, str, str)> = [
+        (0, "kimi-code/kimi-for-coding", "k2.8 · K2.8 Preview"),
+        (10, "hero/fast", "fast · hero_router fast"),
+        (20, "hero/pro", "pro · hero_router pro"),
+        (30, "kimi-code/k3", "k3 · K3"),
+    ]
+    let levels: Vec<(u64, str, str)> = [(0, "off", ""), (1, "mid", "high"), (2, "max", "max")]
+    for (first, model, label) in models {
+        for (add, level, effort) in levels {
+            out.push(KimiSlot { slot: "${first + add}", model: model.clone(), label: label.clone(), level: level.clone(), effort: effort.clone() })
+        }
+    }
+    out.push(KimiSlot { slot: "40", model: "local", label: "local · Qwen3.6-35B MLX", level: "off", effort: "", note: "(start the MLX server first)" })
+    out
+}
+
+/// Pads by letters and not by bytes: the labels of kimi have a `·`.
+priv fn column(s: str, width: u64) -> str {
+    let n: u64 = 0
+    for b in std.bytes.of_str(s) { if b & 0xC0 != 0x80 { n += 1 } }
+    let out = s.clone()
+    while n < width { out = "$out "; n += 1 }
+    out
+}
+
+pub fn claude_table() -> str {
+    let out: Vec<str> = ["claude models — hlab agent --claude --model <slot>   (always --dangerously-skip-permissions)"]
+    for s in claude_slots() { out.push("  ${column(s.slot, 3)} ${column(s.name, 12)} ${s.model} (${s.provider})") }
+    out.push("shortcut: a <slot> [args...]   (e.g. a 2, a 2 --resume)")
+    out.push("non-interactive one-shot: hlab agent --claude --model <slot> '<instruction>'")
+    out.push("mcp:     hlab agent --claude --model 2 --mcp forge,browser — hero_browser always attached")
+    std.text.join(out, "\n")
+}
+
+pub fn kimi_table(root: str) -> str {
+    let out: Vec<str> = ["kimi slots — hlab agent --kimi --model <slot>   (always --auto, KIMI_CODE_HOME=$root/cfg/kimi)"]
+    for s in kimi_slots() { out.push("  ${column(s.slot, 3)} ${column(s.label, 30)} ${column(s.level, 4)}${s.note}") }
+    out.push("shortcut: k <slot> [args...]   (e.g. k 2, k 31 -p 'task')")
+    out.push("configs: $root/cfg/kimi/slots/<slot>.toml — made again with: hlab agent --kimi --sync")
+    out.push("mcp:     hlab agent --kimi --model 2 --mcp forge,browser — attach live hero_router MCP servers")
+    std.text.join(out, "\n")
+}
+
+pub fn agy_table() -> str {
+    let out: Vec<str> = ["agy models — hlab agent --agy --model <slot>   (always --dangerously-skip-permissions)"]
+    for s in agy_slots() { out.push("  ${column(s.slot, 3)} ${column(s.name, 16)} ${s.model}") }
+    out.push("shortcut: g <slot> [args...]   (e.g. g 1, g 2 -p 'task')")
+    std.text.join(out, "\n")
+}
+
+/// What kimi is configured with besides its model.
+pub struct KimiKeys { pub router: str = "http://127.0.0.1:9988/v1", pub local: str = "sk-local", pub flint: str = "sk-flint" }
+
+/// The whole config of kimi for one slot, letter for letter that of `lab kimi sync`.
+pub fn kimi_config(s: KimiSlot, k: KimiKeys) -> str {
+    let long = "[ \"thinking\", \"always_thinking\", \"image_in\", \"video_in\", \"tool_use\", \"dynamically_loaded_tools\" ]"
+    let here = "[ \"thinking\", \"image_in\", \"tool_use\", \"dynamically_loaded_tools\" ]"
+    let out = "# AUTO-GENERATED by `lab kimi sync` (and `lab init`) — do not edit by hand.
+# `k <slot>` copies slots/<n>.toml over config.toml before launching kimi, so
+# edits here last one launch. Regenerate with `lab kimi sync`.
+default_model = \"${s.model}\"
+
+[providers.\"managed:kimi-code\"]
+type = \"kimi\"
+base_url = \"https://api.kimi.ai/coding/v1\"
+api_key = \"\"
+
+[providers.\"managed:kimi-code\".oauth]
+storage = \"file\"
+oauth_host = \"https://auth.kimi.ai\"
+key = \"oauth/kimi-code-env-0e4f99c69cc27850\"
+
+[providers.hero-router]
+type = \"kimi\"
+base_url = \"${k.router}\"
+api_key = \"hero-router\"
+
+[providers.local]
+type = \"kimi\"
+base_url = \"http://localhost:8000/v1\"
+api_key = \"${k.local}\"
+
+[providers.flint]
+type = \"kimi\"
+base_url = \"http://127.0.0.1:11500/v1\"
+api_key = \"${k.flint}\"
+"
+    let managed: Vec<(str, str)> = [("kimi-for-coding", "K2.8 Preview"), ("k3", "K3")]
+    for (model, shown) in managed {
+        out = "$out
+[models.\"kimi-code/$model\"]
+provider = \"managed:kimi-code\"
+model = \"$model\"
+max_context_size = 1048576
+capabilities = $long
+display_name = \"$shown\"
+support_efforts = [ \"low\", \"high\", \"max\" ]
+default_effort = \"max\"
+"
+    }
+    for label in ["fast", "pro", "expert"] {
+        out = "$out
+[models.\"hero/$label\"]
+provider = \"hero-router\"
+model = \"$label\"
+max_context_size = 250000
+capabilities = [ \"tool_calls\" ]
+display_name = \"$label (hero_router)\"
+"
+    }
+    let on_this_machine: Vec<(str, str)> = [("local", "Qwen3.6-35B-A3B-MLX-6bit"), ("local_high", "Qwen3.8-27B-Uncensored-OptiQ-4bit")]
+    for (id, model) in on_this_machine {
+        out = "$out
+[models.$id]
+provider = \"local\"
+model = \"$model\"
+max_context_size = 262144
+capabilities = $here
+display_name = \"$id\"
+"
+    }
+    out = "$out
+[models.flint]
+provider = \"flint\"
+model = \"flint\"
+max_context_size = 262144
+capabilities = [ \"tool_use\" ]
+display_name = \"flint (local rec)\"
+
+[thinking]
+enabled = ${s.effort != ""}"
+    if s.effort != "" { out = "$out\neffort = \"${s.effort}\"" }
+    out
+}
+
+/// The `api_key` of `[providers.NAME]` in a config of kimi; empty when it has none.
+pub fn provider_key(config: str, name: str) -> str {
+    let inside = false
+    for l in config.lines() {
+        let t = l.trim()
+        if t.starts_with("[") { inside = t == "[providers.$name]"; continue }
+        if !inside || !t.starts_with("api_key") { continue }
+        let parts = t.split("\"")
+        if parts.len() >= 3 { return parts[1].clone() }
+    }
+    ""
+}

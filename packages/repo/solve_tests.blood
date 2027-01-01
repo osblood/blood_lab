@@ -1,0 +1,13 @@
+namespace lab_repo
+
+test "only conflicts that both sides changed go to an agent" {
+    assert solvable("100644 a 1\tx.blood\n100644 b 2\tx.blood\n100644 c 3\tx.blood\n")? == ["x.blood"]
+    assert (try solvable("100644 a 1\tx.blood\n100644 b 2\tx.blood\n")).is_err()
+    assert (try solvable("100644 b 2\tpackage.lock\n100644 c 3\tpackage.lock\n")).is_err()
+}
+
+test "markers are seen, and a heading of Markdown is none" {
+    assert has_markers("a\n<<<<<<< HEAD\nb\n")
+    assert has_markers(">>>>>>> origin/development")
+    assert !has_markers("Title\n=======\ntext\n")
+}

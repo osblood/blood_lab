@@ -32,7 +32,7 @@ priv fn cmp_str(a: str, b: str) -> Ordering {
 }
 
 /// Rank a fuzzy query against local repo names for `hlab cd`:
-/// exact basename > prefix match > substring match; shortest name breaks ties.
+/// exact basename > the name after `blood_`, `hero_` and so on > prefix match > substring match; shortest name breaks ties.
 pub fn best_cd_match(repos: [LocalRepo], query: str) -> Option<LocalRepo> {
     let q = to_lower(query)
     let best: Option<LocalRepo> = .None
@@ -41,8 +41,9 @@ pub fn best_cd_match(repos: [LocalRepo], query: str) -> Option<LocalRepo> {
     for r in repos {
         let name_l = to_lower(r.name)
         let rank: u64 = if name_l == q { 0 }
-            else if name_l.starts_with(q) { 1 }
-            else if name_l.contains(q) { 2 }
+            else if name_l.ends_with("_$q") { 1 }
+            else if name_l.starts_with(q) { 2 }
+            else if name_l.contains(q) { 3 }
             else { 999 }
         if rank == 999 { continue }
         if rank < best_rank || (rank == best_rank && r.name.len() < best_len) {

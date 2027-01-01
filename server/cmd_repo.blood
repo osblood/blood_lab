@@ -32,7 +32,7 @@ priv fn repo_words(sub: str) -> Option<(Vec<str>, Vec<str>, u64)> {
         "pull" => (["--all", "--no-commit"], [], 1),
         "commit" => ([], ["-m|--message"], 2),
         // It only ever pushes the one repo, so the last two are what it does anyway.
-        "push" => (["--all", "--dry-run", "--hotfix", "--force", "--json", "--no-deps", "--no-dependents"], ["-m|--message", "--branch"], 1),
+        "push" => (["--all", "--dry-run", "--hotfix", "--force", "--json", "--no-deps", "--no-dependents", "--no-agent"], ["-m|--message", "--branch"], 1),
         "branch" => (["--force", "--json", "--no-commit"], [], 2),
         "branches" => (["--json"], [], 1),
         "clone" => ([], [], 1),
@@ -130,7 +130,7 @@ priv fn repo_command(p: lab_core.Paths, sub: str, a: lab_core.Args) -> u8
             command_line.say(if said != "" { "✓ committed in $dir: $said" } else { "nothing to commit in $dir" })
         },
         "push" => {
-            let opts = lab_repo.PushOptions { message: a.value("--message") ?? "", hotfix: a.has("--hotfix"), force: a.has("--force"), branch: a.value("--branch") ?? "", router: lab_secrets.router_sock(p) }
+            let opts = lab_repo.PushOptions { message: a.value("--message") ?? "", hotfix: a.has("--hotfix"), force: a.has("--force"), branch: a.value("--branch") ?? "", router: lab_secrets.router_sock(p), solve: !a.has("--no-agent") }
             // The word `all` too, as before.
             if a.has("--all") || target == "all" {
                 if json { return usage("repo push", "--json goes with one repo") }

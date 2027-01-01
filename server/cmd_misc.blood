@@ -1,4 +1,4 @@
-/// `hlab init`, `path`, `cd` and `agent`.
+/// `hlab init`, `path` and `cd`.
 namespace lab
 
 priv fn cmd_path(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Stdio } {
@@ -79,30 +79,4 @@ priv fn become(prog: str, args: Vec<str>, dir: str) -> str needs { std.sys.Env, 
     for a in args { argv.push(a.clone()) }
     std.sys.exec_replace(path, argv, std.sys.Env.snapshot()) catch { std.os.Errno { code } => return "cannot run $prog: error $code" }
     ""
-}
-
-priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let prog = "claude"
-    let dir = ""
-    let pass: Vec<str> = []
-    let i: u64 = 1
-    while i < args.len() {
-        let a = args[i].clone()
-        i += 1
-        if a == "--" { while i < args.len() { pass.push(args[i].clone()); i += 1 } }
-        else if a == "--claude" { prog = "claude" }
-        else if a == "--kimi" { prog = "kimi" }
-        else if a == "--agy" { prog = "agy" }
-        else if a == "--dir" || a == "--repo" {
-            if i >= args.len() { return usage("agent", "$a needs a value") }
-            let at = args[i].clone()
-            i += 1
-            dir = if a == "--dir" { at } else {
-                resolve_repo_dir(lab_repo.scan_local_repos(lab_core.paths().code), at) catch { lab_repo.RepoError { text } => return failed("agent", text) }
-            }
-        }
-        else { pass.push(a) }
-    }
-    if dir != "" && !(std.sys.Fs.exists(dir) ?? false) { return failed("agent", "there is no folder $dir") }
-    failed("agent", become(prog, pass, dir))
 }

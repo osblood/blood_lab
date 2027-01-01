@@ -42,8 +42,10 @@ priv fn help_of(cmd: str) -> Option<str> {
   pull [NAME | --all]                 fast-forward only: local work is never committed or lost. ORG/NAME that is
                                       not here is cloned, and a NAME that only one repo on the Forge has
   commit [NAME] [MESSAGE] [-m MESSAGE]   without a MESSAGE a model writes it, or else the list of files does
-  push [NAME | --all] [-m MESSAGE] [--dry-run] [--hotfix] [--force] [--branch NAME] [--json]
+  push [NAME | --all] [-m MESSAGE] [--dry-run] [--hotfix] [--force] [--branch NAME] [--no-agent] [--json]
                                       commit all and push; without -m the message is made, as for commit.
+                                      Conflicts with the Forge are solved by an agent (claude) and committed here; you
+                                      look, build and push again. --no-agent: the merge is undone instead.
                                       --all: every checkout here that is of our Forge, blood_lib first
   branch BRANCH [NAME] [--force]      go to BRANCH; local work goes along (lab commits and pushes it first).
                                       --force: make it here when the Forge has none
@@ -132,9 +134,17 @@ hlab services [list] [--running | --failed] [--json]        all of them
   forget NAME
   links                a click on such a link opens hnav
   Then: hnav NAME:SERVICE/HAPP opens a happ of it. All options: hnav connect"),
-        "agent" => .Some("hlab agent [--claude | --kimi | --agy] [--repo NAME | --dir DIR] [ARGS...]
-  Starts it (claude, when nothing is said) in this terminal. All other words go to it as they are; after -- also
-  those that hlab knows: hlab agent --kimi -- --help"),
+        "agent" => .Some("hlab agent --claude | --kimi | --agy                     the numbered models of each
+hlab agent [--claude | --kimi | --agy] --model NUMBER [--mcp forge,browser] ['TASK'] [ARGS...]
+  Starts that model, without questions for permission. With a TASK it does only that, without a conversation.
+  --mcp                MCP servers of hero_router to attach (claude always has hero_browser)
+  --repo NAME | --dir DIR   in that folder
+  In your shell: a NUMBER (claude), k NUMBER (kimi), g NUMBER (agy).
+hlab agent [--claude | --kimi | --agy] [--repo NAME | --dir DIR] [ARGS...]
+  Without a number: the program as it starts by itself. All other words go to it as they are; after -- also
+  those that hlab knows: hlab agent --kimi -- --help
+hlab agent --kimi --sync    writes the configs of the numbers of kimi again
+  Also in lab: --profile."),
         _ => .None,
     }
 }

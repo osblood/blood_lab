@@ -31,7 +31,7 @@ priv fn about(carried: rpcbin.Carried) -> command_line.About {
     command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN, carried: carried.clone() }
 }
 
-priv layer App(paths: lab_core.Paths, home: str): rpcbin.Handler needs { std.sys.Fs, std.sys.Net, std.sys.Process, lab.build.BuildApi, lab.secrets.SecretsApi, lab.apps.AppsApi, lab.tools.ToolsApi, std.tasks.Tasks } {
+priv layer App(paths: lab_core.Paths, home: str): rpcbin.Handler needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Process, lab.build.BuildApi, lab.secrets.SecretsApi, lab.apps.AppsApi, lab.tools.ToolsApi, std.tasks.Tasks } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         provide {
             rpcbin.Caller.Is(who),

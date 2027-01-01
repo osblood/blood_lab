@@ -1,0 +1,262 @@
+/// `hlab agent`: starts claude, kimi or agy, by the number of a model. What each number starts is in agent_slots.
+namespace lab
+
+pub struct AgentAsk {
+    /// claude, kimi or agy, and whether it was said.
+    pub prog: str = "claude",
+    pub said: bool = false,
+    pub model: str = "",
+    pub mcp: Option<str> = .None,
+    pub repo: str = "",
+    pub dir: str = "",
+    pub sync: bool = false,
+    /// One task without a conversation.
+    pub task: str = "",
+    /// Goes to the program as it is.
+    pub pass: Vec<str> = [],
+}
+
+/// Reads the words after `hlab agent`.
+pub fn read_agent(args: Vec<str>) -> AgentAsk fails { lab_core.UsageError } {
+    let out = AgentAsk {}
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--" { while i < args.len() { out.pass.push(args[i].clone()); i += 1 }; break }
+        if a == "--claude" || a == "--kimi" || a == "--agy" { out.prog = a[2..a.len()].clone(); out.said = true; continue }
+        if a == "--sync" { out.sync = true; continue }
+        let halves = std.text.splitn(a, "=", 2)
+        let name = halves[0].clone()
+        let with_value: Vec<str> = ["--model", "--mcp", "--repo", "--dir", "--profile"]
+        if with_value.contains(name) {
+            let value = if halves.len() == 2 { halves[1].clone() } else {
+                if i >= args.len() { fail lab_core.UsageError { text: "$name needs a value" } }
+                i += 1
+                args[i - 1].clone()
+            }
+            match name {
+                "--model" => out.model = value,
+                "--mcp" => out.mcp = .Some(value),
+                "--repo" => out.repo = value,
+                "--dir" => out.dir = value,
+                _ => fail lab_core.UsageError { text: "--profile is not in hlab yet: lab agent --${out.prog} --model ${if out.model == "" { "2" } else { out.model.clone() }} --profile $value" },
+            }
+            continue
+        }
+        // A number of claude and agy asks no permission anyway, and they do not know this word of lab.
+        if out.model != "" && out.prog != "kimi" && (a == "-y" || a == "--yes") { continue }
+        // As in lab: the first word after the number is a task.
+        if out.model != "" && out.task == "" && out.pass.is_empty() && !a.starts_with("-") { out.task = a; continue }
+        out.pass.push(a)
+    }
+    if out.sync && out.prog != "kimi" { fail lab_core.UsageError { text: "--sync goes with --kimi" } }
+    if out.mcp is .Some(_) && out.prog == "agy" { fail lab_core.UsageError { text: "--mcp does not go with --agy" } }
+    if out.mcp is .Some(_) && out.model == "" { fail lab_core.UsageError { text: "--mcp goes with --model" } }
+    out
+}
+
+pub struct AgentTrouble { pub text: str }
+
+/// The services in hero_router that are meant by `--mcp forge,browser`.
+pub fn mcp_services(names: str) -> Vec<str> fails { AgentTrouble } {
+    let out: Vec<str> = []
+    for raw in names.split(",") {
+        let id = match lab_repo.to_lower(raw.trim()) {
+            "" => continue,
+            "forge" | "hero_forge" => "forge",
+            "browser" | "hero_browser" => "hero_browser",
+            _ => fail AgentTrouble { text: "unknown MCP '$raw' — known: forge, hero_forge, browser, hero_browser" },
+        }
+        if !out.contains(id) { out.push(id.clone()) }
+    }
+    if out.is_empty() { fail AgentTrouble { text: "--mcp needs a comma-separated list, e.g. --mcp forge,browser" } }
+    out
+}
+
+/// An mcp.json of claude and kimi: names and addresses.
+pub fn mcp_json(servers: Vec<(str, str)>) -> str {
+    if servers.is_empty() { return "{\n  \"mcpServers\": {}\n}" }
+    let all: Vec<str> = []
+    for (name, url) in servers { all.push("    ${std.json.encode(name)}: {\n      \"type\": \"http\",\n      \"url\": ${std.json.encode(url)}\n    }") }
+    "{\n  \"mcpServers\": {\n${std.text.join(all, ",\n")}\n  }\n}"
+}
+
+@derive(std.Json)
+priv struct McpAt { service_id: str, url: str }
+
+/// Those of `names` that hero_router has now. The others are left out, and that is said.
+priv fn mcp_servers(p: lab_core.Paths, names: str) -> Vec<(str, str)> needs { std.sys.Net, std.sys.Unix, std.sys.Stdio } fails { AgentTrouble } {
+    let wanted = mcp_services(names)?
+    let raw = lab_core.unix_jsonrpc(lab_core.Endpoint { sock: lab_secrets.router_sock(p), path: "/api/router/rpc" }, "mcp_endpoint_list", "{}") catch {
+        lab_core.RpcError { text, .. } => fail AgentTrouble { text: "hero_router does not say which MCP servers there are: $text" }
+    }
+    let known = std.json.decode<Vec<McpAt>>(raw) catch { e => fail AgentTrouble { text: "cannot read the MCP servers of hero_router: ${e.format()}" } }
+    let out: Vec<(str, str)> = []
+    for id in wanted {
+        let at = ""
+        for k in known { if k.service_id == id { at = k.url.clone(); break } }
+        if at == "" { std.sys.Stdio.eprintln("mcp: $id not active in hero_router — skipped"); continue }
+        std.sys.Stdio.eprintln("mcp: $id attached")
+        out.push((id.clone(), "http://127.0.0.1:9988$at"))
+    }
+    out
+}
+
+/// A file that only its owner may read, in a folder that is made so too. It is never there half.
+priv fn keep_private(dir: str, name: str, text: str) needs { std.sys.Fs, std.sys.Process } fails { AgentTrouble } {
+    if !(std.sys.Fs.exists(dir) ?? false) {
+        std.sys.Fs.make_dir_all(dir) catch { std.sys.IoError { kind, .. } => fail AgentTrouble { text: "cannot make $dir: $kind" } }
+        only_mine(dir)?
+    }
+    let file = "$dir/$name"
+    let new = "$file.${std.sys.Process.pid()}.new"
+    std.sys.Fs.remove(new) ?? ()
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(new), .CreateNew, 0o600) catch { std.sys.IoError { kind, .. } => fail AgentTrouble { text: "cannot write $new: $kind" } }
+    let wrote = try std.sys.Fs.write_all(fd, std.bytes.of_str(text))
+    std.sys.Fs.close_quiet(move fd)
+    if wrote is .Err(e) { fail AgentTrouble { text: "cannot write $new: ${e.kind}" } }
+    std.sys.Fs.rename(new, file) catch { e => fail AgentTrouble { text: "cannot write $file: ${e.kind}" } }
+}
+
+priv fn ran(prog: str, args: Vec<str>) needs { std.sys.Process } fails { AgentTrouble } {
+    let out = std.sys.Process.run_status(std.sys.Command { args: args.clone(), ..std.sys.command(prog) }) catch { std.sys.IoError { kind, .. } => fail AgentTrouble { text: "cannot run $prog: $kind" } }
+    if !(out.status is .Code(0)) { fail AgentTrouble { text: "$prog: ${out.stderr.trim()}" } }
+}
+
+priv fn only_mine(path: str) needs { std.sys.Process } fails { AgentTrouble } { ran("chmod", ["-R", "go-rwx", path.clone()])? }
+
+/// Writes the configs of all slots of kimi, and takes its login over when this home has none yet.
+priv fn write_kimi_slots(p: lab_core.Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process } fails { AgentTrouble } {
+    let own = "${std.sys.Env.var("HOME") ?? ""}/.kimi-code"
+    let kept = std.sys.Fs.read_text("$own/config.toml") ?? ""
+    let sock = lab_secrets.router_sock(p)
+    let k = KimiKeys {}
+    let host = lab_secrets.get_or(sock, "HERO_ROUTER_HOST", "127.0.0.1").trim().clone()
+    if host.contains(":") && !host.starts_with("[") { host = "[$host]" }
+    let port = std.num.parse_u16(lab_secrets.get_or(sock, "HERO_ROUTER_PORT", "9988").trim()) ?? 9988
+    k.router = "http://$host:$port/v1"
+    let local = provider_key(kept, "local")
+    let flint = provider_key(kept, "flint")
+    if local != "" { k.local = local }
+    if flint != "" { k.flint = flint }
+    let home = "${p.cfg}/kimi"
+    for s in kimi_slots() { keep_private("$home/slots", "${s.slot}.toml", kimi_config(s, k))? }
+    for d in ["oauth", "credentials"] {
+        if (std.sys.Fs.exists("$home/$d") ?? true) || !(std.sys.Fs.exists("$own/$d") ?? false) { continue }
+        ran("cp", ["-R", "$own/$d", "$home/$d"])?
+        only_mine("$home/$d")?
+    }
+}
+
+/// How a program is started.
+priv struct Launch { args: Vec<str>, set: Vec<(str, str)> = [], unset: Vec<str> = [] }
+
+priv fn claude_launch(p: lab_core.Paths, s: ClaudeSlot, ask: AgentAsk) -> Launch needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } fails { AgentTrouble } {
+    let servers: Vec<(str, str)> = []
+    let more: Vec<(str, str)> = if ask.mcp is .Some(names) { mcp_servers(p, names)? } else { [] }
+    match (try std.sys.Net.connect(std.sys.SocketAddr.v4(std.sys.Ipv4Addr.LOCALHOST, 9988), .Some(std.os.Timespec { sec: 0, nsec: 300_000_000 }))) {
+        .Ok(fd) => {
+            std.sys.Net.close_quiet(move fd)
+            let has = false
+            for (n, _) in more { if n == "hero_browser" { has = true } }
+            if !has { servers.push(("hero_browser", "http://localhost:9988/local/hero_browser/mcp")) }
+        },
+        .Err(_) => std.sys.Stdio.eprintln("hlab agent --claude: hero_router is not answering on :9988; starting without the hero_browser MCP"),
+    }
+    for m in more { servers.push(m.clone()) }
+    keep_private("${p.cfg}/claude", "mcp.json", mcp_json(servers))?
+    let args: Vec<str> = ["--dangerously-skip-permissions", "--mcp-config", "${p.cfg}/claude/mcp.json", "--model", s.model.clone()]
+    // With this key claude would use neither its login nor the token of a provider.
+    let out = Launch { args, unset: ["ANTHROPIC_API_KEY"] }
+    if s.window > 0 { out.set.push(("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "${s.window}")) }
+    if s.url != "" {
+        let token = std.sys.Env.var(s.key) ?? ""
+        if token == "" { token = lab_secrets.get_or(lab_secrets.router_sock(p), s.key, "") }
+        if token == "" { fail AgentTrouble { text: "no API key for ${s.url} — set $$${s.key} or `hlab secrets set ${s.key}`" } }
+        out.set.push(("ANTHROPIC_BASE_URL", s.url.clone()))
+        out.set.push(("ANTHROPIC_AUTH_TOKEN", token))
+    }
+    out
+}
+
+/// kimi does not take --auto together with a task.
+pub fn asks_one_thing(args: Vec<str>) -> bool {
+    for a in args { if a == "-p" || a == "--prompt" || a.starts_with("--prompt=") { return true } }
+    false
+}
+
+priv fn kimi_launch(p: lab_core.Paths, s: KimiSlot, ask: AgentAsk) -> Launch needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } fails { AgentTrouble } {
+    let home = "${p.cfg}/kimi"
+    let file = "$home/slots/${s.slot}.toml"
+    // Each time: a config of an older hlab or lab would start another model than the table says.
+    write_kimi_slots(p)?
+    // What an earlier start attached does not stay, also when this one fails.
+    std.sys.Fs.remove("$home/mcp.json") ?? ()
+    if ask.mcp is .Some(names) { keep_private(home, "mcp.json", mcp_json(mcp_servers(p, names)?))? }
+    let config = std.sys.Fs.read_text(file) catch { _ => fail AgentTrouble { text: "cannot read $file" } }
+    keep_private(home, "config.toml", config)?
+    let args: Vec<str> = if ask.task != "" || asks_one_thing(ask.pass) { [] } else { ["--auto"] }
+    Launch { args, set: [("KIMI_CODE_HOME", home)] }
+}
+
+/// As `become`, with an environment of its own.
+priv fn become_agent(path: str, l: Launch, dir: str) -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.ProcSys } {
+    let argv: Vec<str> = [path.clone()]
+    let run = path.clone()
+    if dir != "" {
+        // An exec cannot change the folder; the shell can, and then becomes the program too.
+        argv = ["/bin/sh", "-c", "cd -- \"$$1\" && shift && exec \"$$@\"", "sh", dir.clone(), path.clone()]
+        run = "/bin/sh"
+    }
+    for a in l.args { argv.push(a.clone()) }
+    let env = std.sys.Env.snapshot()
+    for n in l.unset { env = env.unset(n) }
+    for (k, v) in l.set { env = env.set(k, v) catch { std.Malformed { .. } => return failed("agent", "$k has a value that cannot be given on") } }
+    std.sys.exec_replace(run, argv, env) catch { std.os.Errno { code } => return failed("agent", "cannot run $path: error $code") }
+    0
+}
+
+/// A number that is not there: says which there are.
+priv fn no_slot(prog: str, slot: str, table: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("hlab agent --$prog: unknown slot '$slot'\n$table")
+    2
+}
+
+priv fn cmd_agent(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+    let ask = read_agent(args) catch { lab_core.UsageError { text } => return usage("agent", text) }
+    let p = lab_core.paths()
+    if ask.sync {
+        write_kimi_slots(p) catch { AgentTrouble { text } => return failed("agent --kimi --sync", text) }
+        command_line.say("✓ ${p.cfg}/kimi/slots")
+        return 0
+    }
+    let dir = if ask.repo == "" { ask.dir.clone() } else {
+        resolve_repo_dir(lab_repo.scan_local_repos(p.code), ask.repo) catch { lab_repo.RepoError { text } => return failed("agent", text) }
+    }
+    if dir != "" && !(std.sys.Fs.exists(dir) ?? false) { return failed("agent", "there is no folder $dir") }
+    let table = match ask.prog { "claude" => claude_table(), "kimi" => kimi_table(p.root), _ => agy_table() }
+    if ask.said && ask.model == "" && dir == "" && ask.pass.is_empty() { command_line.say(table); return 0 }
+
+    let prog = ask.prog.clone()
+    let l = Launch { args: [] }
+    if ask.model != "" {
+        let own = "${p.root}/agent/models_$prog.toml"
+        if std.sys.Fs.exists(own) ?? false { std.sys.Stdio.eprintln("hlab agent: $own is only read by lab") }
+        let made: Option<Result<Launch, AgentTrouble>> = .None
+        match prog {
+            "claude" => { for s in claude_slots() { if s.slot == ask.model { made = .Some(try claude_launch(p, s, ask)) } } },
+            "kimi" => { for s in kimi_slots() { if s.slot == ask.model { made = .Some(try kimi_launch(p, s, ask)) } } },
+            _ => { for s in agy_slots() { if s.slot == ask.model || s.name == ask.model || s.model == ask.model { made = .Some(.Ok(Launch { args: ["--dangerously-skip-permissions", "--model", s.model.clone()] })) } } },
+        }
+        match made {
+            .None => return no_slot(prog, ask.model, table),
+            .Some(.Err(AgentTrouble { text })) => return failed("agent --$prog", "$text; nothing is started"),
+            .Some(.Ok(made_l)) => l = made_l,
+        }
+    }
+    if ask.task != "" { l.args.push("-p"); l.args.push(ask.task.clone()) }
+    for a in ask.pass { l.args.push(a.clone()) }
+    let .Some(path) = std.sys.which(prog, .AllowScripts) else { let _ = failed("agent", "$prog is not installed: lab install ai"); return 127 }
+    become_agent(path, l, dir)
+}

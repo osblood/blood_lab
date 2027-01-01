@@ -8,6 +8,8 @@ pub struct PushOptions {
     pub branch: str = "",
     /// The socket of hero_router, for a message when none is given. Empty: only the list of files makes it.
     pub router: str = "",
+    /// Let an agent solve the conflicts of a merge. Not for a call that somebody waits for: it takes minutes.
+    pub solve: bool = false,
 }
 
 @derive(std.Json)
@@ -127,11 +129,15 @@ pub fn has_work(dir: str) -> bool needs { std.sys.Process } fails { RepoError } 
 
 /// Commits all, pushes, and looks whether it arrived. It stops at the first thing that is not sure, and never forces.
 /// `dry`: only says what it would do.
-pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { std.sys.Process, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { RepoError } {
+pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { RepoError } {
     let branch = run_git(dir, ["rev-parse", "--abbrev-ref", "HEAD"])?
     if branch == "HEAD" { fail RepoError { text: "$dir is on no branch" } }
     if opts.branch != "" && opts.branch != branch { fail RepoError { text: "$dir is on branch $branch, not ${opts.branch}" } }
     check_push_allowed(branch, has_development_branch(dir)?, opts)?
+    if opts.solve && !dry && !run_git(dir, ["ls-files", "--unmerged"])?.is_empty() {
+        let files = solve_left_behind(dir) catch { RepoError { text } => fail RepoError { text: "$dir: $text" } }
+        fail RepoError { text: "a merge was left open in $dir: an agent solved ${std.text.join(files, ", ")}, and it is committed here, not pushed. Look at it (git show), build and test, then push again" }
+    }
     let why = trouble_in(dir)?
     if why != "" { fail RepoError { text: "$dir: $why" } }
     // Without this it is not known whether somebody else pushed.
@@ -155,8 +161,15 @@ pub fn push_repo(dir: str, opts: PushOptions, dry: bool) -> PushReport needs { s
     let said = commit_repo(dir, opts.message, opts.router)?
     if !is_new && ahead(dir, there, "HEAD")? > 0 {
         let _ = run_git(dir, ["merge", "--no-edit", there.clone()]) catch { RepoError { text } => {
+            let unsolved = ""
+            if opts.solve && !(run_git(dir, ["ls-files", "--unmerged"]) ?? "").is_empty() {
+                match (try solve_merge(dir)) {
+                    .Ok(files) => fail RepoError { text: "$there had new commits: they are merged in here, and an agent solved the conflicts in ${std.text.join(files, ", ")}. Not pushed. Look at it (git show), build and test, then push again" },
+                    .Err(RepoError { text: reason }) => unsolved = " An agent did not solve it: $reason.",
+                }
+            }
             let undone = (try run_git(dir, ["merge", "--abort"])) is .Ok(_)
-            fail RepoError { text: "$there has other changes in the same places. Your work is committed here, not pushed. ${if undone { "" } else { "The merge is still open. " }}Merge it by hand: $text" }
+            fail RepoError { text: "$there has other changes in the same places. Your work is committed here, not pushed.$unsolved ${if undone { "" } else { "The merge is still open. " }}Merge it by hand: $text" }
         } }
         fail RepoError { text: "$there had new commits: they are merged in here, not pushed. Build and test, then push again" }
     }

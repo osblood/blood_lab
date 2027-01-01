@@ -35,7 +35,7 @@ pub fn draw_system(s: Model, mut v: ui.View<Msg>) {
                     form_field(s.clone(), mut v, "agent_repo", "Repo (empty = the folder you are in)")
                     let repo = s.text_of("agent_repo").trim().clone()
                     let line = "hlab agent ${s.choice_of("agent", "--claude")}${if repo.is_empty() { "" } else { " --repo $repo" }}"
-                    note(mut v, "agent_note", "It needs a terminal of its own. Copy this line to one:", t)
+                    note(mut v, "agent_note", "It needs a terminal of its own. Copy this line to one; without a repo it shows the numbered models, and --model NUMBER starts one:", t)
                     // A field, so that the line can be selected and copied.
                     poraui.input(mut v, "agent_line", "", line, t, poraui.Input {}, { move text => Msg.SetField { field: "agent_line", text } })
                 }

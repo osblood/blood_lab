@@ -84,7 +84,7 @@ Every `hlab` subcommand supports `--help` (`hlab COMMAND --help`) and never muta
 | `hlab repo coderoot [--json]` | Print `$PATH_CODE`. |
 | `hlab repo pull [NAME\|--all]` | Fast-forward pull (`--ff-only`); clones automatically when `ORG/NAME`, Blood app, or unique Forge repo is missing locally. |
 | `hlab repo commit [NAME] [MSG] [-m MSG]` | Commit all changes; generates a commit message automatically when omitted. |
-| `hlab repo push [NAME\|--all]` | Commit and push (`--all` pushes dirty Forge repos with `poraui` and `blood_lib` first). Options: `-m`/`--message`, `--branch`, `--dry-run`, `--hotfix`, `--force`, `--json`. |
+| `hlab repo push [NAME\|--all]` | Commit and push (`--all` pushes dirty Forge repos with `poraui` and `blood_lib` first). Options: `-m`/`--message`, `--branch`, `--dry-run`, `--hotfix`, `--force`, `--no-agent`, `--json`. When the Forge has other changes in the same places, an agent (`claude`) solves the conflicts and the merge is committed here, not pushed: look at it, build and test, then push again. It also takes over a merge that was left open and that nobody touched for 10 minutes; a newer one is left alone. |
 | `hlab repo branch [BRANCH [NAME]]` | List branches (when omitted) or switch to `BRANCH` carrying local edits (`--force` creates a new branch). |
 | `hlab repo branches [NAME] [--json]` | List branches of a repository. |
 | `hlab repo clone ORG/NAME \| URL` | Clone a repository into `$PATH_CODE`. |
@@ -125,7 +125,10 @@ Every `hlab` subcommand supports `--help` (`hlab COMMAND --help`) and never muta
 | `hlab path [--shell bash\|zsh\|sh\|json]` | Emit canonical Hero path exports for shell `eval`. |
 | `hlab cd [QUERY]` | Print the best matching checkout directory under `$PATH_CODE` (or `$PATH_CODE` when omitted). |
 | `hlab tools infocheck [NAME\|PATH\|.] [--json]` | Audit repository manifest (`hero_repo.toml`) and structure compliance. |
-| `hlab agent [--claude\|--kimi\|--agy]` | Launch an AI coding CLI in the terminal (`--repo NAME`, `--dir DIR`, `-- [ARGS...]`). |
+| `hlab agent --claude\|--kimi\|--agy` | Show the numbered models of that agent, the same numbers as in `lab`. |
+| `hlab agent --claude\|--kimi\|--agy --model NUMBER` | Start that model (`--mcp forge,browser`, `--repo NAME`, `--dir DIR`, `'TASK'`, `[ARGS...]`). In your shell: `a NUMBER`, `k NUMBER`, `g NUMBER`. `--profile` is only in `lab`. |
+| `hlab agent [--claude\|--kimi\|--agy] [ARGS...]` | Launch an AI coding CLI as it starts by itself (`--repo NAME`, `--dir DIR`, `-- [ARGS...]`). |
+| `hlab agent --kimi --sync` | Write the configs of the numbers of `kimi` again. Each start does that too. |
 <!-- mdbooklet:avoid-break-end -->
 
 ## Exit Codes and Environment Variables
