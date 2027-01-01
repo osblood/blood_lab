@@ -268,15 +268,17 @@ test "an answer that is no program changes nothing here" {
     } }
 }
 
-test "a service under another name is remembered by the name it has here" {
+test "hreflex is the service hero_reflex, unless a program of that name is still here" {
     let p = lab_core.paths_for_home("/none")
+    let .Some(app) = lab_build.resolve_blood_app("hreflex") else { assert false; return }
+    let note = "${p.var}/blood_reflex/in_place"
     provide { std.sys.Host } { provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all(p.bin) ?? ()
-        std.sys.Fs.make_dir_all("${p.var}/blood_lab/installed") ?? ()
         std.sys.write_text("${p.bin}/hero_reflex", "x") ?? ()
-        std.sys.write_text("${p.var}/blood_lab/installed/hero_reflex.drop.got", "abc") ?? ()
-        provide { Runs("") } { lab_build.place(p, "hero_reflex")? }
-        assert std.sys.Fs.read_text("${p.var}/blood_lab/installed/hero_reflex.drop")?.starts_with("abc ")
-        assert !(std.sys.Fs.exists("${p.var}/blood_lab/installed/hreflex.drop") ?? true)
+        lab_build.take_place(p, app)
+        assert !(std.sys.Fs.exists(note) ?? true)
+        std.sys.Fs.remove("${p.bin}/hero_reflex") ?? ()
+        lab_build.take_place(p, app)
+        assert std.sys.Fs.exists(note) ?? false
     } }
 }

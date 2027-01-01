@@ -8,7 +8,7 @@ pub struct Deployment {
     pub about: str,
     /// It also has all of this one, and that comes first.
     pub extends: str = "",
-    /// Names of apps, of Rust services and of parts, in the order to install and start them.
+    /// Names of apps and of parts, in the order to install and start them.
     pub members: Vec<str>,
 }
 
@@ -16,27 +16,16 @@ pub fn known_deployments() -> Vec<Deployment> {
     [
         Deployment { name: "minimal", about: "the router alone: what every service needs", members: ["hrouter"] },
         Deployment { name: "core", about: "files, repositories, books, documents, flows, the agent, and the Navigator", extends: "minimal",
-            members: ["hero_reflex", "hfoundry", "hcode", "hdocs", "hoffice", "hagent", "hnav"] },
+            members: ["hreflex", "hfoundry", "hcode", "hdocs", "hoffice", "hagent", "hnav"] },
         Deployment { name: "workstation", about: "all that a person works with", extends: "core",
             members: ["hcommunicator", "hplanner", "hbiz", "hboard", "hpub"] },
         Deployment { name: "developer", about: "and what it takes to work on Hero itself", extends: "workstation",
-            members: ["hoschema", "hbuildmaster", "ui_tools", "skills", "hreflex", "hproc", "hsal", "hindex", "hembed", "hproxy", "hbuilder"] },
+            members: ["hoschema", "hbuildmaster", "ui_tools", "skills", "hproc", "hsal", "hindex", "hembed", "hproxy", "hbuilder"] },
     ]
 }
 
 /// What is installed when no name is given.
 pub const USUAL: str = "workstation"
-
-/// A service with the name that all others ask for. It comes as a built program, also when the apps are built here.
-/// `hero_reflex` is the program `hreflex` under that name: so it is
-/// that service, on its files (blood_reflex, `make take-over`).
-pub struct RustService { pub name: str, pub repo: str, pub program: str, pub blood: bool = false }
-
-pub fn rust_services() -> Vec<RustService> {
-    [
-        RustService { name: "hero_reflex", repo: "blood_code/blood_reflex", program: "hreflex", blood: true },
-    ]
-}
 
 /// Something from a repo that is no app: `make TARGET` there puts it in its place.
 pub struct ExtraPart { pub name: str, pub repo: str, pub target: str, pub binaries: Vec<str> = [] }
@@ -48,10 +37,9 @@ pub fn extra_parts() -> Vec<ExtraPart> {
     ]
 }
 
-pub enum Member { App { app: BloodApp }, Rust { service: RustService }, Extra { part: ExtraPart } }
+pub enum Member { App { app: BloodApp }, Extra { part: ExtraPart } }
 
 pub fn member(name: str) -> Option<Member> {
-    for s in rust_services() { if s.name == name { return .Some(.Rust { service: s.clone() }) } }
     for x in extra_parts() { if x.name == name { return .Some(.Extra { part: x.clone() }) } }
     if resolve_blood_app(name) is .Some(app) { return .Some(.App { app }) }
     .None
@@ -93,7 +81,6 @@ pub struct Wellness { pub kind: str, pub installed: bool, pub ok: bool, pub deta
 pub fn wellness(p: lab_core.Paths, name: str) -> Wellness needs { std.sys.Fs, std.sys.Process } {
     let (kind, programs, server): (str, Vec<str>, str) = match member(name) {
         .Some(.App { app }) => ("app", app.binaries.clone(), if app.standby { "" } else { app.server.clone() }),
-        .Some(.Rust { service }) => ("service", [service.name.clone()], service.name.clone()),
         .Some(.Extra { part }) => ("part", part.binaries.clone(), ""),
         .None => ("", [], ""),
     }
@@ -257,15 +244,4 @@ pub fn bring_proc(p: lab_core.Paths) -> str needs { std.sys.Env, std.sys.Fs, std
     let _ = run_step("", "screen", ["-dmS", name.clone(), "${p.bin}/$name", "--server"]) catch { BuildError { text } => fail BuildError { text: "$text\nscreen is needed to start hero_proc: sudo apt-get install screen" } }
     for _ in 0..40 { if lab_services.proc_alive(p) { return "✓ hero_proc runs" }; let _ = run_step("", "sleep", ["0.5"])? }
     fail BuildError { text: "hero_proc is started and does not answer: screen -r $name" }
-}
-
-/// Lets hero_proc start and keep a service of the platform that stands in its place.
-pub fn start_platform(p: lab_core.Paths, s: RustService, again: bool) needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process } fails { BuildError } {
-    if s.blood { let _ = run_step("", "${p.bin}/${s.name}", [if again { "--restart" } else { "--start" }])?; return () }
-    let hp = if is_program("${p.bin}/hproc") { "${p.bin}/hproc" } else { "${p.bin}/hero_proc" }
-    if !(lab_services.service_names(p) ?? []).contains(s.name) {
-        let _ = run_step("", hp, ["service", "add", s.name.clone()])?
-        let _ = run_step("", hp, ["service", "add-job", s.name.clone(), s.name.clone(), "--exec", "${p.bin}/${s.name} --server"])?
-    }
-    let _ = run_step("", hp, ["service", if again { "restart" } else { "start" }, s.name.clone()])?
 }

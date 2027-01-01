@@ -89,8 +89,7 @@ priv fn help_of(cmd: str) -> Option<str> {
   -u, --pull           update the checkouts first; one with work of its own stays as it is
   --no-start           start nothing that does not run
   --dry-run            only say what would be done
-  What is not in Blood yet (hero_router, hero_reflex) lab installs, when it is not here. base, rust, mbx and
-  the other tools: lab install."),
+  base, rust, mbx and the other tools: lab install."),
         "update" => .Some("hlab update [DEPLOYMENT | APP...] [--dry-run]
   Brings up to date what is installed: hlab first, then each app that has something new, by itself or in the
   libraries. Its service is restarted when it runs, and what does not run is not started.

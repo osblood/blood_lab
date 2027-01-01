@@ -82,7 +82,6 @@ priv fn services_of(names: Vec<str>, back: bool) -> Vec<str> {
         for m in set {
             match lab_build.member(m) {
                 .Some(.App { app }) => { if app.server != "" && !app.standby { some.push(app.server.clone()) } },
-                .Some(.Rust { service }) => some.push(service.name.clone()),
                 _ => (),
             }
         }

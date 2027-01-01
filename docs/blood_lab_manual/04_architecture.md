@@ -51,15 +51,15 @@ Every domain is defined as source-of-truth `.oschema` files under `services/bloo
 
 ## Layered Deployment Model
 
-Deployments compose cumulatively: each tier inherits all members of the tier below it and installs them in dependency order so foundational services (`hero_router`, `hero_reflex`, `hfoundry`) are healthy before higher-level apps start.
+Deployments compose cumulatively: each tier inherits all members of the tier below it and installs them in dependency order so foundational services (`hrouter`, `hreflex`, `hfoundry`) are healthy before higher-level apps start.
 
 <!-- mdbooklet:avoid-break-start -->
 | Deployment | Extends | Added Members | Cumulative Total |
 |---|---|---|---|
 | `minimal` | — | `hrouter` | 1 |
-| `core` | `minimal` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `hagent`, `hnav` | 8 |
+| `core` | `minimal` | `hreflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `hagent`, `hnav` | 8 |
 | `workstation` *(default)* | `core` | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` | 13 |
-| `developer` (`all`) | `workstation` | `hoschema`, `hbuildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hbuilder` | 24 |
+| `developer` (`all`) | `workstation` | `hoschema`, `hbuildmaster`, `ui_tools`, `skills`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hbuilder` | 23 |
 <!-- mdbooklet:avoid-break-end -->
 
 ```chart
@@ -71,10 +71,10 @@ height = 380
 
 [[series]]
 name = "Total Members"
-data = [1, 8, 13, 24]
+data = [1, 8, 13, 23]
 ```
 
-Standby Blood services (`hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hbuilder`) in the `developer` tier are installed beside their active platform counterparts without being started automatically unless you explicitly request them.
+Standby Blood services (`hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hbuilder`) in the `developer` tier are installed beside their active platform counterparts without being started automatically unless you explicitly request them.
 
 ## Background Tasks and Self-Update Resilience
 

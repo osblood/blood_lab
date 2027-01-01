@@ -47,7 +47,7 @@ priv fn brought(p: lab_core.Paths, a: lab_build.BloodApp, how: Bring) -> bool
     needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
 {
     if kept_tag(p, a) is .Some(tag) { command_line.say("  ${a.app} is kept at $tag: left as it is (hlab keep clear ${a.repo})"); return true }
-    if lab_build.rust_one(p, a) is .Some(old) { command_line.say("  $old in Rust does the work of ${a.app} here: left as it is. In its place: make take-over in ${a.repo}"); return true }
+    if lab_build.rust_one(p, a) is .Some(old) { command_line.say("  $old does the work of ${a.app} here: left as it is. In its place: make take-over in ${a.repo}"); return true }
     if lab_build.is_from_rust(p, a.server) {
         command_line.say("  ${a.server} here is still the program of the Rust service: left as it is. To put the Blood one in its place: hlab build ${a.app} --restart")
         return true
@@ -103,11 +103,6 @@ priv fn cmd_install(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     for n in names {
         let good = match lab_build.member(n) {
             .Some(.App { app }) => brought(p, app, how),
-            .Some(.Rust { service }) => {
-                if lab_build.is_program("${p.bin}/${service.name}") { command_line.say("✓ $n is here"); true }
-                else if how.dry { command_line.say("$n: would download ${service.program} of ${service.repo}, and start it"); true }
-                else { downloaded(p, [n.clone()], how.start, false) }
-            },
             .Some(.Extra { part }) => part_brought(p, part, how),
             .None => false,
         }
@@ -169,7 +164,6 @@ priv fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, s
                 if !here { command_line.say("  $n is not installed: hlab install $n") }
                 !here || brought(p, app, how)
             },
-            .Some(.Rust { service }) => { command_line.say("  $n: ${if service.blood { "hlab service $n --download" } else { "lab service ${service.repo} update" }}"); true },
             .Some(.Extra { part }) => part_brought(p, part, how),
             .None => false,
         }
@@ -238,21 +232,16 @@ priv fn downloaded(p: lab_core.Paths, names: Vec<str>, start: bool, newest: bool
     let coming: Vec<Coming> = []
     let on = lab_build.machine() catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ $text"); return false } }
     for n in names {
-        let (from, blood): (lab_build.Wanted, bool) = match lab_build.member(n) {
+        let from: lab_build.Wanted = match lab_build.member(n) {
             .Some(.App { app }) => {
                 if kept_tag(p, app) is .Some(tag) { command_line.say("  $n is kept at $tag: left as it is (hlab keep clear ${app.repo})"); continue }
-                if lab_build.rust_one(p, app) is .Some(old) { command_line.say("  $old in Rust does the work of $n here: left as it is"); continue }
+                if lab_build.rust_one(p, app) is .Some(old) { command_line.say("  $old does the work of $n here: left as it is"); continue }
                 if lab_build.is_from_rust(p, app.server) { command_line.say("  ${app.server} here is still the program of the Rust service: left as it is"); continue }
-                (lab_build.Wanted { repo: "${app.org}/${app.repo}", binaries: app.binaries.clone(), branch: app.branch.clone(), head: newest }, true)
-            },
-            .Some(.Rust { service }) => {
-                let here = lab_build.is_program("${p.bin}/${service.name}")
-                if here && (!service.blood || lab_build.is_from_rust(p, service.name)) { command_line.say("✓ $n is here, from Rust: lab updates it"); continue }
-                (lab_build.Wanted { repo: service.repo.clone(), binaries: [service.name.clone()], program: service.program.clone(), head: newest }, service.blood)
+                lab_build.Wanted { repo: "${app.org}/${app.repo}", binaries: app.binaries.clone(), branch: app.branch.clone(), head: newest }
             },
             _ => { command_line.say("  $n is not a program that is downloaded: hlab install $n"); continue },
         }
-        let platform = lab_build.platform_word(on, blood) catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ $n: $text"); bad.push(n.clone()); continue } }
+        let platform = lab_build.platform_word(on, true) catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ $n: $text"); bad.push(n.clone()); continue } }
         let left = from.binaries.clone()
         coming.push(Coming { name: n.clone(), from, left, platform })
     }
@@ -302,11 +291,6 @@ priv fn settled(p: lab_core.Paths, c: Coming, start: bool) -> bool needs { std.s
     let fresh = !c.fresh.is_empty()
     try {
         match lab_build.member(c.name) {
-            .Some(.Rust { service }) => {
-                let runs = (lab_services.service_status(p, service.name) ?? lab_services.ServiceStatus {}).state == "running"
-                if fresh { lab_build.place(p, service.name)? }
-                if runs && fresh { lab_build.start_platform(p, service, true)? } else if !runs && start { lab_build.start_platform(p, service, false)? }
-            },
             .Some(.App { app }) => {
                 let runs = is_running(p, app)
                 // Before anything is replaced: without its libraries a program ends at once, and says only the first.
@@ -327,6 +311,7 @@ priv fn settled(p: lab_core.Paths, c: Coming, start: bool) -> bool needs { std.s
                     // The service does its work without its window.
                     command_line.say("  the window $what. $todo")
                 }
+                lab_build.take_place(p, app)
                 for b in c.fresh { lab_build.place(p, b)? }
                 // The supervisor takes its new program in place: all that it keeps runs on.
                 if app.app == "hproc" { if fresh && lab_services.proc_alive(p) { command_line.say("  ${lab_build.run_step("", "${p.bin}/hproc", ["--upgrade"])?.trim()}") }; return true }

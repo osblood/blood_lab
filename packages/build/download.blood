@@ -17,8 +17,6 @@ pub struct Wanted {
     pub repo: str,
     /// The names they get here.
     pub binaries: Vec<str>,
-    /// The name that the one program has at the build master, when it is another.
-    pub program: str = "",
     pub branch: str = "development",
     /// Only that of the last commit, also when it still has to be built. Else what is published now.
     pub head: bool = false,
@@ -64,7 +62,7 @@ priv fn drop_of(p: lab_core.Paths, program: str) -> str needs { std.sys.Fs } {
 /// Asks for one program. A new one is checked, unpacked, and stands ready as `.NAME.got`.
 pub fn fetch(p: lab_core.Paths, w: Wanted, program: str, platform: str) -> Fetched needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { BuildError } {
     let part = "${p.bin}/.$program.part"
-    let url = "${builds_url()}/packed/${w.repo}/${w.branch}/$platform/${if w.program == "" { program } else { w.program }}?wait=false${if w.head { "&head=true" } else { "" }}"
+    let url = "${builds_url()}/packed/${w.repo}/${w.branch}/$platform/$program?wait=false${if w.head { "&head=true" } else { "" }}"
     let have = drop_of(p, program)
     let args: Vec<str> = ["-sS", "--connect-timeout", "20", "--max-time", "900", "--retry", "2", "-D", "-", "-o", part.clone(), "-w", "\ncode: %{http_code}\n"]
     if have != "" { args.push("-H"); args.push("If-None-Match: \"$have\"") }
