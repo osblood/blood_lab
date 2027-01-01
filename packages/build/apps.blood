@@ -55,7 +55,7 @@ pub fn known_blood_apps() -> Vec<BloodApp> {
         BloodApp { app: "hcode", repo: "blood_code", service: "blood_code", server: "hcode", binaries: ["hcode", "hcode_ui"], old: ["blood_code", "hcode_server"] },
         BloodApp { app: "hboard", repo: "blood_whiteboard", service: "blood_whiteboard", server: "hboard", binaries: ["hboard", "hboard_ui"], old: ["blood_whiteboard", "hboard_server"], aliases: ["hwhiteboard"] },
         BloodApp { app: "hpub", repo: "blood_publisher", service: "blood_publisher", server: "hpub", binaries: ["hpub"], old: ["blood_publisher"], aliases: ["hpublisher"] },
-        BloodApp { app: "hdocs", repo: "blood_doc_generator", service: "blood_doc_generator", server: "hdocs", binaries: ["hdocs", "hdocs_ui"], old: ["hdocs2", "hdocs2_ui", "blood_doc_generator"] },
+        BloodApp { app: "hdocs", repo: "blood_doc_generator", service: "blood_doc_generator", server: "hdocs", binaries: ["hdocs"], old: ["hdocs_ui", "hdocs2", "hdocs2_ui", "blood_doc_generator"] },
         BloodApp { app: "hagent", repo: "blood_agent", service: "blood_agent", server: "hagent", binaries: ["hagent"], old: ["blood_agent"] },
         BloodApp { app: "hbuildmaster", repo: "blood_buildmaster", service: "blood_buildmaster", server: "hbuildmaster", binaries: ["hbuildmaster"], old: ["blood_buildmaster"] },
         BloodApp { app: "hbuilder", repo: "blood_builder", service: "blood_builder", server: "hbuilder", binaries: ["hbuilder"], standby: true },
