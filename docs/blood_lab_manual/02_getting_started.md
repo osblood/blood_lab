@@ -1,6 +1,6 @@
 # Getting Started
 
-You can install Blood Lab in under a minute using prebuilt binaries from the Hero build master, or compile it locally from source with Blood `0.0.28`. Once `hlab --start` is running, both the CLI and the visual screens are immediately ready.
+You can install Blood Lab in under a minute using prebuilt binaries from the Hero build master, or compile it locally from source with Blood `0.0.29`. Once `hlab --start` is running, both the CLI and the visual screens are immediately ready.
 
 ## Installing Blood Lab
 
@@ -21,13 +21,13 @@ Pass script arguments after `bash -s --` to customize what gets installed:
 
 ### Building from Source (macOS, Linux arm64, or Contributors)
 
-On macOS, Linux arm64, or whenever you plan to edit Blood code locally, use `--build` (which installs Blood `0.0.28`, clones needed repos, compiles `hlab`, and runs `hlab install`):
+On macOS, Linux arm64, or whenever you plan to edit Blood code locally, use `--build` (which installs Blood `0.0.29`, clones needed repos, compiles `hlab`, and runs `hlab install`):
 
 ```bash
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash -s -- --build
 ```
 
-If you already have a local checkout of `blood_lab` and Blood `0.0.28` installed:
+If you already have a local checkout of `blood_lab` and Blood `0.0.29` installed:
 
 ```bash
 cd ~/hero/code/blood_lab

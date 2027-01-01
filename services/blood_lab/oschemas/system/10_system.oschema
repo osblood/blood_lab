@@ -16,7 +16,7 @@ LabInfo = {
   name: str       # "blood_lab"
   version: str    # semantic version
   commit: str     # 40-hex commit when clean, else ""
-  blood: str      # Blood toolchain version ("0.0.28")
+  blood: str      # Blood toolchain version ("0.0.29")
 }
 
 service SystemService {

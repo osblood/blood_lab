@@ -1,6 +1,6 @@
 # Architecture
 
-Blood Lab follows the Hero one-binary architecture in Blood `0.0.28`: a single headless binary (`hlab`) embeds its OSchema contracts and Navigator happs while serving ten binary RPC domains over a Unix domain socket, and a separate GPU binary (`hlab_ui`) renders the standalone native desktop window.
+Blood Lab follows the Hero one-binary architecture in Blood `0.0.29`: a single headless binary (`hlab`) embeds its OSchema contracts and Navigator happs while serving ten binary RPC domains over a Unix domain socket, and a separate GPU binary (`hlab_ui`) renders the standalone native desktop window.
 
 ## Component and Package Structure
 

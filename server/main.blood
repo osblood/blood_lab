@@ -1,4 +1,4 @@
-/// `hlab`: Hero workstation CLI and RPC server in Blood 0.0.28. No window code: the window is `hlab_ui`.
+/// `hlab`: Hero workstation CLI and RPC server in Blood 0.0.29. No window code: the window is `hlab_ui`.
 namespace lab
 
 pub const NAME: str = "blood_lab"

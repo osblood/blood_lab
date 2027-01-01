@@ -410,7 +410,7 @@ ensure_blood_toolchain() {
     STEP="verify and install Blood toolchain"
     local lab_dir="$PATH_CODE/blood_lab"
     local lib_dir="$PATH_CODE/blood_lib"
-    local want_version="0.0.28"
+    local want_version="0.0.29"
 
     if [ -f "$lab_dir/workspace.blood" ]; then
         local parsed
