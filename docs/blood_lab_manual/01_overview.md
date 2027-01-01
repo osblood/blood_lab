@@ -2,6 +2,8 @@
 
 Blood Lab (`hlab`) is the Hero workstation command-line tool, background RPC daemon, and visual control center written in Blood `0.0.29`. It gives developers and Hero operators one consistent interface to install deployments, supervise services, build and repair Blood applications, manage Git and Forgejo repositories, sync AI skills, and inspect encrypted secrets.
 
+> **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hlab` is one of them. It installs all the others, and keeps them up to date.
+
 ## Two Apps, Three User Surfaces
 
 Blood Lab separates execution from presentation so your workstation stays fast and resilient even while `hlab` itself is being updated:

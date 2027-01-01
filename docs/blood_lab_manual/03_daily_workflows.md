@@ -90,7 +90,7 @@ When `--repair` or `--fix` fixes a failing build or test, `hlab` leaves the edit
 
 ## Managing Installed Blood Apps and Legacy Cleanup
 
-The **Apps** tab tracks all 21 canonical Blood applications (`hoschema`, `hlab`, `hfoundry`, `hnav`, `hoffice`, `hbiz`, `hcommunicator`, `hplanner`, `hcode`, `hboard`, `hpub`, `hdocs`, `hagent`, `hbuildmaster`, plus standby services `hreflex`, `hproc`, `hsal`, `hindex`, `hproxy`, `hrouter`, and `hbuilder`). Each row shows its repository, live `hero_proc` state, installed binaries, and one-click **Update**, **Download**, and **Start/Restart** buttons.
+The **Apps** tab tracks all 22 canonical Blood applications (`hoschema`, `hlab`, `hfoundry`, `hnav`, `hoffice`, `hbiz`, `hcommunicator`, `hplanner`, `hcode`, `hboard`, `hpub`, `hdocs`, `hagent`, `hbuildmaster`, plus standby services `hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hrouter`, and `hbuilder`). Each row shows its repository, live `hero_proc` state, installed binaries, and one-click **Update**, **Download**, and **Start/Restart** buttons.
 
 <!-- mdbooklet:image width="100%" align="center" caption="The Apps tab in hnav listing all 19 canonical Blood applications, their running states, installed binaries, and legacy cleanup controls." -->
 ![Blood Lab Apps tab in hnav](./img/04_apps.png)

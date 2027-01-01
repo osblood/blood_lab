@@ -244,9 +244,9 @@ priv fn push_fleet(p: lab_core.Paths, names: Vec<str>, opts: lab_repo.PushOption
     // A run of its own for each push: what an earlier one printed stays in hero_proc.
     let run = "${lab_services.PUSH_RUN}-${std.time.wall_ns()}"
     let jobs: Vec<lab_services.RunJob> = []
-    for n in names { jobs.push(lab_services.RunJob { name: n.clone(), dir: "${p.code}/$n", args: push_args(n.clone(), opts) }) }
+    for n in names { jobs.push(lab_services.RunJob { name: n.clone(), dir: "${p.code}/$n", args: push_args(n, opts) }) }
     let path = std.sys.Env.var("PATH") ?? ""
-    let sid = lab_services.run_submit(p, run.clone(), jobs, "${p.bin}/hlab", path) catch {
+    let sid = lab_services.run_submit(p, run, jobs, "${p.bin}/hlab", path) catch {
         lab_services.ServicesError { text } => { std.sys.Stdio.eprintln("✗ hero_proc did not take the run: $text"); return Option.None }
     }
     command_line.say("→ ${names.len()} repo(s) through hero_proc as run `$run`, max ${lab_services.RUN_MAX_JOBS} at once; their output follows here, and they keep going if this terminal closes (then: `hero_proc run logs $sid --follow`)")
@@ -257,12 +257,12 @@ priv fn push_fleet(p: lab_core.Paths, names: Vec<str>, opts: lab_repo.PushOption
     // A job that is over has its last lines read once more, and then not again.
     let closed: Set<str> = Set.new()
     while true {
-        let .Some(st) = lab_services.run_state(p, sid.clone()) else { break }
+        let .Some(st) = lab_services.run_state(p, sid) else { break }
         for j in st.jobs {
             let name = j.spec.name.clone()
-            if closed.contains(name.clone()) { continue }
-            let lines = lab_services.job_lines(p, j.job.sid.clone(), 1_000_000)
-            let from = seen.lookup(name.clone()) ?? 0
+            if closed.contains(name) { continue }
+            let lines = lab_services.job_lines(p, j.job.sid, 1_000_000)
+            let from = seen.lookup(name) ?? 0
             for i in from..lines.len() { command_line.say("[$name] ${lines[i]}") }
             if lines.len() > 0 { let _ = last.insert(name.clone(), lines[lines.len() - 1].clone()) }
             let _ = seen.insert(name.clone(), lines.len())
@@ -273,7 +273,7 @@ priv fn push_fleet(p: lab_core.Paths, names: Vec<str>, opts: lab_repo.PushOption
         if n != shown { command_line.say("  $n/${names.len()} done"); shown = n }
         finished = st.jobs.clone()
         if lab_services.run_is_over(st.state) { break }
-        let _ = (try std.tasks.sleep(std.time.seconds(1)))
+        std.tasks.sleep(std.time.seconds(1)) catch { std.tasks.Cancelled { .. } => break }
     }
     let failed: Vec<(str, str)> = []
     for name in names {
@@ -282,7 +282,7 @@ priv fn push_fleet(p: lab_core.Paths, names: Vec<str>, opts: lab_repo.PushOption
             if j.spec.name != name { continue }
             found = true
             if j.job.status != "succeeded" {
-                let why = last.lookup(name.clone()) ?? (if j.job.error == "" { "${j.job.status}" } else { j.job.error.clone() })
+                let why = last.lookup(name) ?? (if j.job.error == "" { "${j.job.status}" } else { j.job.error.clone() })
                 failed.push((name.clone(), why))
             }
         }
@@ -301,7 +301,7 @@ priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool, forge
     let idle: u64 = 0
     let left: u64 = 0
     let todo: Vec<str> = []
-    for name in push_order(first, here.clone()) {
+    for name in push_order(first, here) {
         let dir = "${p.code}/$name"
         match (try lab_repo.has_work(dir)) {
             .Ok(true) => (),
@@ -342,7 +342,7 @@ priv fn push_all(p: lab_core.Paths, opts: lab_repo.PushOptions, dry: bool, forge
         if stopped != "" && lab_build.detect_kind("${p.code}/$name") is .Blood { std.sys.Stdio.eprintln("✗ $name: not pushed, because $stopped is not"); bad.push(name.clone()); continue }
         fleet.push(name.clone())
     }
-    let started: Option<Vec<(str, str)>> = if fleet.len() > 1 && lab_services.proc_alive(p) { push_fleet(p, fleet.clone(), opts) } else { Option.None }
+    let started: Option<Vec<(str, str)>> = if fleet.len() > 1 && lab_services.proc_alive(p) { push_fleet(p, fleet, opts) } else { Option.None }
     match started {
         .Some(failed) => {
             for (name, why) in failed { std.sys.Stdio.eprintln("✗ $name: $why"); bad.push(name.clone()) }

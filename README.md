@@ -20,12 +20,12 @@ A deployment is a named set of apps, in `packages/build/deployments.blood`. Each
 
 | Deployment | Has |
 | :--- | :--- |
-| `minimal` | `hero_router` |
+| `minimal` | `hrouter` |
 | `core` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `hagent`, `hnav` |
 | `workstation`, the usual one | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` |
-| `developer`, or `all` | `hoschema`, `hbuildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy`, `hbuilder` |
+| `developer`, or `all` | `hoschema`, `hbuildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hbuilder` |
 
-`hero_router` is still from Rust, and is downloaded when it is not here. `hero_reflex` is the Blood program `hreflex` under that name. `hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy` and `hbuilder`, the Blood versions of services in Rust, are installed beside them and not started. The deployments of servers are in `lab`.
+`hrouter` is the router in Blood. A Hero that has the one in Rust keeps it until `make take-over` in `blood_router`. `hero_reflex` is the Blood program `hreflex` under that name. `hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy` and `hbuilder`, the Blood versions of services in Rust, are installed beside them and not started. The deployments of servers are in `lab`.
 
 ## Build & Install from a Local Checkout
 

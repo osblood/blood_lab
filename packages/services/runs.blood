@@ -58,7 +58,7 @@ priv fn job_spec(job: RunJob, bin: str, path: str) -> str {
 /// Submits the run and its jobs; the sid of the run. The jobs go on when this terminal is gone.
 pub fn run_submit(paths: lab_core.Paths, run: str, jobs: Vec<RunJob>, bin: str, path: str) -> str needs { std.sys.Net, std.sys.Unix } fails { ServicesError } {
     let specs: Vec<str> = []
-    for j in jobs { specs.push(job_spec(j, bin.clone(), path.clone())) }
+    for j in jobs { specs.push(job_spec(j, bin, path)) }
     let spec = "{\"name\":${std.json.encode(run)},\"jobs\":[${std.text.join(specs, ",")}],\"max_concurrency\":${RUN_MAX_JOBS},\"cleanup_on_success\":false,\"archive_on_finish\":false,\"dependencies\":[],\"service_sid\":\"\",\"tags\":[${std.json.encode(PUSH_TAG)},\"quiet\"],\"inputs\":\"\"}"
     let raw = call_proc(paths, "jobs", "run_quick_submit", "{\"spec\":$spec}")?
     std.json.decode<str>(raw) catch { e => fail ServicesError { text: "hero_proc did not say which run it made: ${e.format()}" } }
@@ -66,14 +66,14 @@ pub fn run_submit(paths: lab_core.Paths, run: str, jobs: Vec<RunJob>, bin: str, 
 
 /// The run of this name as hero_proc has it; `.None` when there is none, or hero_proc does not answer.
 pub fn run_state(paths: lab_core.Paths, run: str) -> Option<RunState> needs { std.sys.Net, std.sys.Unix } {
-    let raw = call_proc(paths, "jobs", "run_status", "{\"sid\":${std.json.encode(run)}}") catch { _ => return Option.None }
-    let st = std.json.decode<RunState>(raw) catch { _ => return Option.None }
+    let raw = call_proc(paths, "jobs", "run_status", "{\"sid\":${std.json.encode(run)}}") catch { ServicesError { .. } => return Option.None }
+    let st = std.json.decode<RunState>(raw) catch { std.json.Bad { .. } => return Option.None }
     Option.Some(st)
 }
 
 /// The lines a job has printed so far, the last `lines` of them.
 pub fn job_lines(paths: lab_core.Paths, sid: str, lines: u64) -> Vec<str> needs { std.sys.Net, std.sys.Unix } {
-    let raw = call_proc(paths, "jobs", "job_logs", "{\"req\":{\"sid\":${std.json.encode(sid)},\"lines\":$lines}}") catch { _ => return [] }
-    let some = std.json.decode<Vec<RunLine>>(raw) catch { _ => return [] }
+    let raw = call_proc(paths, "jobs", "job_logs", "{\"req\":{\"sid\":${std.json.encode(sid)},\"lines\":$lines}}") catch { ServicesError { .. } => return [] }
+    let some = std.json.decode<Vec<RunLine>>(raw) catch { std.json.Bad { .. } => return [] }
     [l.line.clone() for l in some]
 }

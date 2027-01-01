@@ -56,10 +56,10 @@ Deployments compose cumulatively: each tier inherits all members of the tier bel
 <!-- mdbooklet:avoid-break-start -->
 | Deployment | Extends | Added Members | Cumulative Total |
 |---|---|---|---|
-| `minimal` | — | `hero_router` | 1 |
+| `minimal` | — | `hrouter` | 1 |
 | `core` | `minimal` | `hero_reflex`, `hfoundry`, `hcode`, `hdocs`, `hoffice`, `hagent`, `hnav` | 8 |
 | `workstation` *(default)* | `core` | `hcommunicator`, `hplanner`, `hbiz`, `hboard`, `hpub` | 13 |
-| `developer` (`all`) | `workstation` | `hoschema`, `hbuildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy`, `hbuilder` | 24 |
+| `developer` (`all`) | `workstation` | `hoschema`, `hbuildmaster`, `ui_tools`, `skills`, `hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hbuilder` | 24 |
 <!-- mdbooklet:avoid-break-end -->
 
 ```chart
@@ -74,7 +74,7 @@ name = "Total Members"
 data = [1, 8, 13, 24]
 ```
 
-Standby Blood services (`hreflex`, `hproc`, `hsal`, `hindex`, `hrouter`, `hproxy`, `hbuilder`) in the `developer` tier are installed beside their active platform counterparts without being started automatically unless you explicitly request them.
+Standby Blood services (`hreflex`, `hproc`, `hsal`, `hindex`, `hembed`, `hproxy`, `hbuilder`) in the `developer` tier are installed beside their active platform counterparts without being started automatically unless you explicitly request them.
 
 ## Background Tasks and Self-Update Resilience
 
