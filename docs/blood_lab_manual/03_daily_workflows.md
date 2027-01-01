@@ -1,6 +1,6 @@
 # Daily Workstation Workflows
 
-Each Blood Lab workflow can be performed either from the terminal with `hlab` or interactively in `hnav` and `hlab_ui`. In the UI, quick read/write actions apply immediately, while long-running operations launch as background `hero_proc` jobs tracked on the **Tasks** tab.
+Each Blood Lab workflow can be performed either from the terminal with `hlab` or interactively in `hnav`. In the UI, quick read/write actions apply immediately, while long-running operations launch as background `hero_proc` jobs tracked on the **Tasks** tab.
 
 ## Managing Deployments and Upgrades
 

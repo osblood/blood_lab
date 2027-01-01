@@ -1,16 +1,15 @@
 # Architecture
 
-Blood Lab follows the Hero one-binary architecture in Blood `0.0.29`: a single headless binary (`hlab`) embeds its OSchema contracts and Navigator happs while serving ten binary RPC domains over a Unix domain socket, and a separate GPU binary (`hlab_ui`) renders the standalone native desktop window.
+Blood Lab follows the Hero one-binary architecture in Blood `0.0.29`: a single headless binary (`hlab`) embeds its OSchema contracts and Navigator happs while serving ten binary RPC domains over a Unix domain socket, and Blood Navigator (`hnav`) draws its screens.
 
 ## Component and Package Structure
 
-The repository is organized into reusable Blood library packages (`packages/*`), the CLI and RPC server (`server/`), the thin executable entry point (`bin/`), the standalone PoraUI desktop window (`ui/`), and the carried service contract and Navigator apps (`services/blood_lab/`).
+The repository is organized into reusable Blood library packages (`packages/*`), the CLI and RPC server (`server/`), the thin executable entry point (`bin/`), and the carried service contract and Navigator apps (`services/blood_lab/`).
 
 ```mindmap
 # Blood Lab
 - Binaries
   - hlab (CLI + 10-domain RPC daemon)
-  - hlab_ui (standalone PoraUI window)
 - Navigator Apps
   - services/blood_lab/happs2/lab (hnav)
 - Core Packages
@@ -26,19 +25,18 @@ The repository is organized into reusable Blood library packages (`packages/*`),
   - Forgejo & Build Master (remote repos + prebuilt bins)
 ```
 
-### Why `hlab` and `hlab_ui` Are Two Binaries
+### Why `hlab` Has No Window Code
 
-Keeping windowing and GPU libraries out of `hlab` ensures the CLI and background daemon start instantaneously, compile without graphics toolkits on headless Linux servers, and stay lightweight when invoked from shell scripts or `hero_proc`. Meanwhile, `hlab_ui` links PoraUI (`poraui.*`) and talks to `hlab` exclusively through the same `rpc_bin.sock` contract used by `hnav`.
+Keeping windowing and GPU libraries out of `hlab` ensures the CLI and background daemon start instantaneously, compile without graphics toolkits on headless Linux servers, and stay lightweight when invoked from shell scripts or `hero_proc`. The screens travel inside `hlab` as a happ, and `hnav` draws them over the same `rpc_bin.sock` contract.
 
 <!-- mdbooklet:avoid-break-start -->
 | Surface | Binary or Path | Purpose |
 |---|---|---|
 | **CLI and RPC Server** | `~/hero/bin/hlab` | Runs every workstation command directly in your terminal and exposes a 10-domain binary RPC daemon (`--server`) over `rpc_bin.sock`. Contains zero windowing code. |
-| **Navigator App (`hnav`)** | `services/blood_lab/happs2/lab/` | Ten-tab interactive workstation console embedded in `hlab` and rendered inside Blood Navigator (`hnav`) or Hero Navigator (`happs/lab/`). |
-| **Standalone GPU Window** | `~/hero/bin/hlab_ui` | Native desktop application built with PoraUI (`poraui.*`) that connects to the running `hlab` daemon over RPC without requiring a browser. |
+| **Navigator App (`hnav`)** | `services/blood_lab/happs2/lab/` | Ten-tab interactive workstation console embedded in `hlab` and rendered inside Blood Navigator (`hnav`). |
 <!-- mdbooklet:avoid-break-end -->
 
-Both windows have the same ten tabs: **Services**, **Deployments**, **Build**, **Apps**, **Repos**, **Skills**, **Secrets**, **Tools**, **System** and **Tasks**. They talk only to a running `hlab --start`. Neither of them starts it.
+The app has ten tabs: **Services**, **Deployments**, **Build**, **Apps**, **Repos**, **Skills**, **Secrets**, **Tools**, **System** and **Tasks**. It talks only to a running `hlab --start`.
 
 ## Ten-Domain Binary RPC Surface
 

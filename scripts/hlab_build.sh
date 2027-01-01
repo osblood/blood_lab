@@ -224,7 +224,7 @@ download_hlab() {
        ! [ -S "$PATH_ROOT/var/sockets/local/hero_proc/rpc_bin.sock" ]; then
         die "screen is needed to start the services: sudo apt-get install screen"
     fi
-    if [ "$DRY_RUN" -eq 1 ]; then say "[dry-run] download hlab and hlab_ui ($HLAB_REF) from $BUILDS_URL to $PATH_BIN"; return 0; fi
+    if [ "$DRY_RUN" -eq 1 ]; then say "[dry-run] download hlab ($HLAB_REF) from $BUILDS_URL to $PATH_BIN"; return 0; fi
     say "Downloading hlab ($HLAB_REF) from $BUILDS_URL..."
     get_program hlab "$platform" || { warn "hlab cannot be downloaded, so it is built here. That needs a compiler and some minutes"; return 1; }
     if [ -z "$("$PATH_BIN/.hlab.hlab_build" apps names 2>/dev/null)" ]; then
@@ -233,8 +233,6 @@ download_hlab() {
         return 1
     fi
     mv -f "$PATH_BIN/.hlab.hlab_build" "$PATH_BIN/hlab" || die "cannot write $PATH_BIN/hlab"
-    # Its window: hlab does its work without.
-    if get_program hlab_ui "$platform"; then mv -f "$PATH_BIN/.hlab_ui.hlab_build" "$PATH_BIN/hlab_ui"; fi
     export PATH="$PATH_BIN:$PATH"
     ok "$("$PATH_BIN/hlab" --version) is in $PATH_BIN"
 }

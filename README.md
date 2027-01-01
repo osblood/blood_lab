@@ -1,6 +1,6 @@
 # blood_lab (`hlab`)
 
-`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.29`**, including a single-binary CLI, an `rpc_bin.sock` server with ten domains (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
+`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.29`**, including a single-binary CLI, an `rpc_bin.sock` server with ten domains (`--server`). Its screens are a happ that Blood Navigator (`hnav`) draws.
 
 ## Quick Install
 
@@ -30,8 +30,8 @@ A deployment is a named set of apps, in `packages/build/deployments.blood`. Each
 ## Build & Install from a Local Checkout
 
 ```bash
-make check          # libs, oschema gen-check, blood check, unit + PoraUI Harness tests
-make install        # builds & installs ~/hero/bin/hlab and hlab_ui
+make check          # libs, oschema gen-check, blood check, unit tests
+make install        # builds & installs ~/hero/bin/hlab
 ```
 
 ## Command Surface
@@ -59,7 +59,6 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 | `hlab connect 'hero://pair/v1/…'`, or `hlab 'hero://pair/v1/…'` | Use an invitation to another Hero. `hnav` does it, and takes the same words: `init`, `list`, `forget NAME`, `links` |
 | `hlab apps <list\|names\|clean> [--dry-run]` | The Blood apps here, and what is left of old names |
 | `hlab --server` / `--start` / `--status` / `--meta` | The standard commands of a Hero program |
-| `hlab_ui` | Open the native PoraUI window (never starts the server) |
 
 ## Screens
 
@@ -67,7 +66,6 @@ Three screens on the same service, with the same ten tabs: Services, Deployments
 
 | Screen | Where it is |
 | :--- | :--- |
-| `hlab_ui`, a window of its own | `ui/` |
 | the happ in the Blood Navigator, `hnav` | `services/blood_lab/happs2/lab/` |
 
 - **They need `hlab --start`.** The screens ask the running service, and never start it.

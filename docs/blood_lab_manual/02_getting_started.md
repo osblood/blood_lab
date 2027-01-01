@@ -32,7 +32,7 @@ If you already have a local checkout of `blood_lab` and Blood `0.0.29` installed
 ```bash
 cd ~/hero/code/blood_lab
 make check     # verifies libs, oschema generation, types, lint, and unit + UI tests
-make install   # builds and installs ~/hero/bin/hlab and ~/hero/bin/hlab_ui
+make install   # builds and installs ~/hero/bin/hlab
 ```
 
 ## Initializing Your Workstation
@@ -57,9 +57,9 @@ hlab --health
 
 This walkthrough introduces the visual console and the five most common CLI workflows on a live workstation.
 
-### Step 1: Open Blood Lab in `hnav` or `hlab_ui`
+### Step 1: Open Blood Lab in `hnav`
 
-Launch the Blood Lab happ directly inside Blood Navigator (`hnav`), or open the standalone native desktop window (`hlab_ui`):
+Launch the Blood Lab happ directly inside Blood Navigator (`hnav`):
 
 ```bash
 # Open the embedded happ from the running hlab service
@@ -67,12 +67,9 @@ hnav --app blood_lab/lab --light
 
 # Or open the happ folder directly from a local checkout
 hnav --app ~/hero/code/blood_lab/services/blood_lab/happs2/lab --light
-
-# Or launch the standalone native PoraUI window
-hlab_ui
 ```
 
-Verify that the status badge in the top-right corner reports **hero_proc alive** (and **hlab running** in `hlab_ui`).
+Verify that the status badge in the top-right corner reports **hero_proc alive**.
 
 ### Step 2: Check Your Deployment Health
 
@@ -121,6 +118,6 @@ hlab secrets list API
 printf %s "$MY_SERVICE_TOKEN" | hlab secrets set MY_SERVICE_TOKEN --description "Local API token"
 ```
 
-Every action above has a direct visual equivalent in `hnav` and `hlab_ui`. Long-running operations triggered from the UI automatically switch to the **Tasks** tab so you can watch live output without blocking the window.
+Every action above has a direct visual equivalent in `hnav`. Long-running operations triggered from the UI automatically switch to the **Tasks** tab so you can watch live output without blocking the window.
 
 <!-- mdbooklet:page-break -->

@@ -9,15 +9,8 @@ Workspace {
         "packages/build",
         "bin",
         "server",
-        "ui",
         "lib/rpcbin",
         "lib/command_line",
-        "lib/ui_debug_api",
-        "lib/ui_debug",
-        "lib/poraui_core",
-        "lib/poraui_theme",
-        "lib/poraui",
-        "lib/poraui_scene",
     ]
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] },

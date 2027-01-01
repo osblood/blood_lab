@@ -45,7 +45,7 @@ pub fn take_place(p: lab_core.Paths, a: BloodApp) needs { std.sys.Fs } {
 pub fn known_blood_apps() -> Vec<BloodApp> {
     [
         BloodApp { app: "hoschema", repo: "blood_oschema", binaries: ["hoschema"], old: ["blood_oschema"] },
-        BloodApp { app: "hlab", repo: "blood_lab", service: "blood_lab", server: "hlab", binaries: ["hlab", "hlab_ui"], old: ["blood_lab", "blood_lab_app", "hlab_app"] },
+        BloodApp { app: "hlab", repo: "blood_lab", service: "blood_lab", server: "hlab", binaries: ["hlab"], old: ["hlab_ui", "blood_lab", "blood_lab_app", "hlab_app"] },
         BloodApp { app: "hfoundry", repo: "blood_foundry", service: "blood_foundry", server: "hfoundry", binaries: ["hfoundry", "hfoundry_ui"], old: ["blood_foundry", "blood_foundry_app", "blood_foundry_client", "hfoundry_app", "hfoundry_client"] },
         BloodApp { app: "hnav", repo: "blood_navigator", binaries: ["hnav"], old: ["blood_navigator"] },
         BloodApp { app: "hoffice", repo: "blood_office", service: "blood_office", server: "hoffice", binaries: ["hoffice"], old: ["hoffice_cli", "bloodoffice", "bloodoffice-ui", "blood_office"] },

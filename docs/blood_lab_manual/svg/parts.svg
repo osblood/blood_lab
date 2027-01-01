@@ -7,7 +7,7 @@
 <text x="32" y="79" font-size="15" fill="#f4f1ee" font-weight="600">You, in a terminal</text>
 <text x="32" y="102" font-size="13" fill="#c9c3bc">a script or an agent too</text>
 <rect x="335" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
-<text x="347" y="79" font-size="15" fill="#f4f1ee" font-weight="600">hlab_ui</text>
+<text x="347" y="79" font-size="15" fill="#f4f1ee" font-weight="600">hnav --app</text>
 <text x="347" y="102" font-size="13" fill="#c9c3bc">a window of its own</text>
 <rect x="650" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
 <text x="662" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The app Lab</text>

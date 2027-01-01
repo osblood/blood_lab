@@ -29,13 +29,10 @@ hlab update                           # what was built here to the last version
 | keep secrets, without showing them on the screen | `hlab secrets` |
 | give coding agents the skills for our tools, and start such an agent | `hlab skills`, `hlab agent` |
 
-All of this is also in a window, with ten tabs. There are two: an app inside the Navigator, and `hlab_ui`, a window of its own.
+All of this is also in a window, with ten tabs. It is an app that Blood Navigator (`hnav`) draws, in a tab or in a window of its own.
 
 <!-- mdbooklet:image width="100%" align="center" caption="Blood Lab inside the Navigator, on the tab Services: what runs, and the buttons to start and stop it." -->
 ![Blood Lab Services tab in hnav](./img/01_services.png)
-
-<!-- mdbooklet:image width="100%" align="center" caption="The window hlab_ui, in light mode, with the same ten tabs." -->
-![Blood Lab standalone native PoraUI window](./img/08_hlab_ui.png)
 
 ## How it fits together
 
