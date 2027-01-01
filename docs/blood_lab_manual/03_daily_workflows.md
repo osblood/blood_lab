@@ -30,6 +30,8 @@ hlab reset
 hlab reset workstation --yes
 ```
 
+> **Where the built apps come from:** `hlab` downloads from the build master at `https://builds.twin.tf`, without an account. `HERO_BUILDS_URL` in the environment names another one. To see or start builds, use `hbuildmaster` on the machine of the build master, or its app: `hnav NAME:blood_buildmaster/builds`.
+
 > **Reset safety:** Running `hlab reset` without `--yes` performs a preview only and exits with code `2`. In the UI, resetting requires typing the deployment or confirmation name explicitly. Your data in `$PATH_VAR`, Git checkouts in `$PATH_CODE`, skills, `hlab`, and Rust services are never deleted.
 
 ## Supervising Services and Pinning Versions
