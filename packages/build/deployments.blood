@@ -153,8 +153,8 @@ pub fn is_from_rust(p: lab_core.Paths, program: str) -> bool needs { std.sys.Fs,
 priv struct Needs { pub name: str = "", pub r#requires: Vec<str> = [] }
 
 /// Who hero_proc would delete together with this service, because they require it.
-pub fn needed_by(p: lab_core.Paths, name: str) -> Vec<str> needs { std.sys.Process } fails { BuildError } {
-    let raw = run_step("", "${p.bin}/hero_proc", ["service", "list", "--format", "json"])?
+pub fn needed_by(p: lab_core.Paths, name: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { BuildError } {
+    let raw = run_step("", lab_services.proc_program(p), ["service", "list", "--format", "json"])?
     let all = std.json.decode<Vec<Needs>>(raw) catch { _ => fail BuildError { text: "hero_proc does not say which services require $name" } }
     [s.name.clone() for s in all if s.r#requires.contains(name)]
 }
@@ -165,7 +165,7 @@ pub fn remove_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { 
     let done = Cleaned {}
     if a.app == "hlab" { done.problems.push("hlab stays: it brings the others back"); return done }
     let alive = lab_services.proc_alive(p)
-    if !alive && is_there("${p.bin}/hero_proc") {
+    if !alive && is_there(lab_services.proc_program(p)) {
         done.problems.push("${a.app}: hero_proc does not answer, and it can still start it. Start hero_proc first: lab proc start")
         return done
     }
@@ -180,8 +180,8 @@ pub fn remove_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { 
         let others = needed_by(p, n) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
         if !others.is_empty() { done.problems.push("$n stays, for ${std.text.join(others, ", ")} in hero_proc requires it"); return done }
         if dry { done.lines.push("would stop $n, and take it out of hero_proc"); continue }
-        let _ = run_step("", "${p.bin}/hero_proc", ["service", "stop", n.clone()]) ?? ""
-        let _ = run_step("", "${p.bin}/hero_proc", ["service", "remove", n.clone()]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+        let _ = run_step("", lab_services.proc_program(p), ["service", "stop", n.clone()]) ?? ""
+        let _ = run_step("", lab_services.proc_program(p), ["service", "remove", n.clone()]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
         done.lines.push("hero_proc: $n is gone")
     }
     // Without hero_proc it runs in screen, and stops itself.

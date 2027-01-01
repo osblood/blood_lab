@@ -52,7 +52,7 @@ pub fn known_blood_apps() -> Vec<BloodApp> {
         BloodApp { app: "hbiz", repo: "blood_business", service: "blood_business", server: "hbiz", binaries: ["hbiz"], old: ["hbiz_ui", "blood_business", "hbiz_server"] },
         BloodApp { app: "hcommunicator", repo: "blood_communicator", service: "blood_communicator", server: "hcommunicator", binaries: ["hcommunicator", "hchat", "hmail", "hcal", "hcontacts"], old: ["blood_communicator"] },
         BloodApp { app: "hplanner", repo: "blood_planner", service: "hero_planner", server: "hplanner", binaries: ["hplanner"], old: ["hplanner_ui", "blood_planner", "hplanner_server"] },
-        BloodApp { app: "hcode", repo: "blood_code", service: "blood_code", server: "hcode", binaries: ["hcode", "hcode_ui"], old: ["blood_code", "hcode_server"] },
+        BloodApp { app: "hcode", repo: "blood_code", service: "blood_code", server: "hcode", binaries: ["hcode"], old: ["hcode_ui", "blood_code", "hcode_server"] },
         BloodApp { app: "hboard", repo: "blood_whiteboard", service: "blood_whiteboard", server: "hboard", binaries: ["hboard", "hboard_ui"], old: ["blood_whiteboard", "hboard_server"], aliases: ["hwhiteboard"] },
         BloodApp { app: "hpub", repo: "blood_publisher", service: "blood_publisher", server: "hpub", binaries: ["hpub"], old: ["blood_publisher"], aliases: ["hpublisher"] },
         BloodApp { app: "hdocs", repo: "blood_doc_generator", service: "blood_doc_generator", server: "hdocs", binaries: ["hdocs"], old: ["hdocs_ui", "hdocs2", "hdocs2_ui", "blood_doc_generator"] },
@@ -179,7 +179,7 @@ pub fn clean_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { s
         return done
     }
     // What it keeps can still start an old program.
-    if !alive && is_there("${p.bin}/hero_proc") {
+    if !alive && is_there(lab_services.proc_program(p)) {
         done.problems.push("${a.app}: hero_proc does not answer, so its old names stay. Start hero_proc, then: hlab apps clean")
         return done
     }
@@ -202,8 +202,8 @@ pub fn clean_app(p: lab_core.Paths, a: BloodApp, dry: bool) -> Cleaned needs { s
         let runs = s.state == "running" || s.state == "starting"
         for o in s.old_kept {
             if dry { done.lines.push("would take $o out of hero_proc, for ${a.server}"); continue }
-            let _ = run_step("", "${p.bin}/hero_proc", ["service", "stop", o.clone()]) ?? ""
-            let _ = run_step("", "${p.bin}/hero_proc", ["service", "remove", o.clone()]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
+            let _ = run_step("", lab_services.proc_program(p), ["service", "stop", o.clone()]) ?? ""
+            let _ = run_step("", lab_services.proc_program(p), ["service", "remove", o.clone()]) catch { BuildError { text } => { done.problems.push("${a.app}: $text"); return done } }
             done.lines.push("hero_proc: $o is gone, it is ${a.server} now")
         }
         // One that is there under its new name already goes on as it is.
