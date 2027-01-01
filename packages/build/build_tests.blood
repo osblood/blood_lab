@@ -249,8 +249,11 @@ test "a program that misses libraries says which" {
 test "a download: the last answer counts, and what is asked for fits the machine" {
     let raw = "HTTP/2 302 \r\nx-hero-drop: old\r\n\r\nHTTP/2 200 \r\nX-Hero-Drop: abc \r\n\r\ncode: 200\n"
     assert lab_build.header(raw, "x-hero-drop") == "abc" && lab_build.header(raw, "code") == "200" && lab_build.header(raw, "etag") == ""
-    assert lab_build.platform_word("Linux x86_64\n", true)? == "intel" && lab_build.platform_word("Darwin arm64", false)? == "macos-arm64"
-    assert lab_build.platform_word("Darwin arm64", true)? == "macos-arm64" && (try lab_build.platform_word("Linux aarch64", true)).is_err() && (try lab_build.platform_word("Plan9 mips", false)).is_err()
+    assert lab_build.platform_word("Linux x86_64\n")? == "linux-x86_64" && lab_build.platform_word("Darwin arm64")? == "macos-arm64"
+    assert (try lab_build.platform_word("Linux aarch64")).is_err() && (try lab_build.platform_word("Plan9 mips")).is_err()
+    assert lab_build.version_in("\"99ac-zst\"") == "99ac" && lab_build.version_in("W/\"99ac\"\r") == "99ac" && lab_build.version_in("") == ""
+    let v = "hlab_ui blood_code/blood_lab 111\nhlab blood_code/blood_lab 222\n"
+    assert lab_build.commit_in(v, "hlab") == "222" && lab_build.commit_in(v, "hnav") == ""
 }
 
 test "an answer that is no program changes nothing here" {
@@ -259,11 +262,14 @@ test "an answer that is no program changes nothing here" {
     provide { std.sys.Host } { provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all(p.bin) ?? ()
         std.sys.write_text("${p.bin}/hpub", "x") ?? ()
-        provide { Runs("HTTP/2 404 \r\n\r\ncode: 404\n") } { assert (try lab_build.fetch(p, w, "hpub", "intel")).is_err() }
-        provide { Runs("HTTP/2 202 \r\n\r\ncode: 202\n") } { assert lab_build.fetch(p, w, "hpub", "intel")? is .Later { .. } }
-        provide { Runs("HTTP/2 304 \r\n\r\ncode: 304\n") } { assert lab_build.fetch(p, w, "hpub", "intel")? is .Current }
+        provide { Runs("HTTP/2 404 \r\n\r\ncode: 404\n") } { assert (try lab_build.fetch(p, w, "hpub", "linux-x86_64")).is_err() }
+        provide { Runs("HTTP/2 500 \r\n\r\ncode: 500\n") } { assert (try lab_build.fetch(p, w, "hpub", "linux-x86_64")).is_err() }
+        // The last commit on the Forge is not the one that is built.
+        let newest = lab_build.Wanted { head: true, ..w.clone() }
+        provide { Runs("hpub blood_code/blood_publisher 111\n") } { assert lab_build.fetch(p, newest, "hpub", "linux-x86_64")? is .Later { .. } }
+        provide { Runs("HTTP/2 304 \r\n\r\ncode: 304\n") } { assert lab_build.fetch(p, w, "hpub", "linux-x86_64")? is .Current }
         // Says 200, and nothing came.
-        provide { Runs("HTTP/2 200 \r\nx-hero-sha256: 00\r\n\r\ncode: 200\n") } { assert (try lab_build.fetch(p, w, "hpub", "intel")).is_err() }
+        provide { Runs("HTTP/2 200 \r\netag: \"00-zst\"\r\n\r\ncode: 200\n") } { assert (try lab_build.fetch(p, w, "hpub", "linux-x86_64")).is_err() }
         assert std.sys.Fs.read_text("${p.bin}/hpub")? == "x" && !(std.sys.Fs.exists("${p.bin}/.hpub.got") ?? true)
     } }
 }

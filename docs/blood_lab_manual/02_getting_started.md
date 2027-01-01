@@ -4,9 +4,9 @@ You can install Blood Lab in under a minute using prebuilt binaries from the Her
 
 ## Installing Blood Lab
 
-### Fast Prebuilt Install (Linux x86_64)
+### Fast Prebuilt Install (Linux x86_64, macOS on Apple silicon)
 
-On supported Linux x86_64 workstations, the bootstrap script downloads `hlab` and uses `hlab service workstation --download` to fetch and start the full workstation stack without needing a compiler or repository checkout:
+On Linux x86_64 and on a Mac with Apple silicon, the bootstrap script downloads `hlab` and uses `hlab service workstation --download` to fetch and start the full workstation stack without needing a compiler or repository checkout:
 
 ```bash
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash
@@ -19,9 +19,9 @@ Pass script arguments after `bash -s --` to customize what gets installed:
 - `| bash -s -- --no-start` downloads binaries without launching services.
 - `| bash -s -- --dry-run` previews every action without making changes.
 
-### Building from Source (macOS, Linux arm64, or Contributors)
+### Building from Source (Linux arm64, or Contributors)
 
-On macOS, Linux arm64, or whenever you plan to edit Blood code locally, use `--build` (which installs Blood `0.0.29`, clones needed repos, compiles `hlab`, and runs `hlab install`):
+On Linux arm64, or whenever you plan to edit Blood code locally, use `--build` (which installs Blood `0.0.29`, clones needed repos, compiles `hlab`, and runs `hlab install`):
 
 ```bash
 curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scripts/hlab_build.sh?ref=development" | bash -s -- --build

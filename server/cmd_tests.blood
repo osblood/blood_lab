@@ -22,8 +22,14 @@ test "push --all goes through every checkout, once, and what others are built wi
 }
 
 test "each command has help" {
-    for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "deployments", "install", "update", "reset", "service", "services", "proc", "keep", "tools", "agent"] { assert help_of(c) is .Some(_) }
+    for c in ["init", "path", "cd", "secrets", "skills", "repo", "build", "apps", "deployments", "install", "update", "reset", "service", "services", "proc", "keep", "tools", "connect", "agent"] { assert help_of(c) is .Some(_) }
     assert help_of("bogus") is .None
+}
+
+test "an invitation alone is for connect, and arrives as it was given" {
+    let link = "hero://pair/v1/a9dbee49261758c17058bd8449941331ac9d3b214b982a43fd74a28aea3b8a02/K9R6QVJ62J7S54NVBDP91H0CJRM?name=mybroker"
+    assert with_connect([link.clone(), "--name", "x"]) == ["connect", link.clone(), "--name", "x"]
+    assert with_connect(["connect", link.clone()]) == ["connect", link.clone()] && with_connect(["repo", "pull"]) == ["repo", "pull"] && with_connect([]) == []
 }
 
 test "a repo becomes public only when it is named in full and with --yes" {

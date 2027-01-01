@@ -241,7 +241,7 @@ priv fn downloaded(p: lab_core.Paths, names: Vec<str>, start: bool, newest: bool
             },
             _ => { command_line.say("  $n is not a program that is downloaded: hlab install $n"); continue },
         }
-        let platform = lab_build.platform_word(on, true) catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ $n: $text"); bad.push(n.clone()); continue } }
+        let platform = lab_build.platform_word(on) catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ $n: $text"); bad.push(n.clone()); continue } }
         let left = from.binaries.clone()
         coming.push(Coming { name: n.clone(), from, left, platform })
     }

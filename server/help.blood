@@ -123,6 +123,15 @@ hlab services [list] [--running | --failed] [--json]        all of them
   hlab build does not install a repo that is kept."),
         "tools" => .Some("hlab tools infocheck [NAME | PATH | .] [--json]
   Is the repo declared as it should be? Also in lab: deploycheck, identity, schemadoc, intent."),
+        "connect" => .Some("hlab connect LINK | COMMAND        also: hlab LINK
+  Other Heroes, by an invitation: hero://pair/v1/KEY/SECRET?name=NAME. hnav does it, with these same words.
+  LINK                 use it: you become a full admin of that Hero. In quotes, because of the ?
+  KEY SECRET           the same, with the two apart; without SECRET it asks for it
+  init [WORDS]         let somebody in: prints a link, the key and the secret
+  list                 the Heroes you can reach
+  forget NAME
+  links                a click on such a link opens hnav
+  Then: hnav NAME:SERVICE/HAPP opens a happ of it. All options: hnav connect"),
         "agent" => .Some("hlab agent [--claude | --kimi | --agy] [--repo NAME | --dir DIR] [ARGS...]
   Starts it (claude, when nothing is said) in this terminal. All other words go to it as they are; after -- also
   those that hlab knows: hlab agent --kimi -- --help"),

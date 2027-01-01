@@ -1,14 +1,14 @@
 /// Programs that are built already, from the build master over HTTPS: `hlab service NAME --download`. No checkout, no
-/// compiler and no login are needed. The address is that of its door in hero_proxy.
+/// compiler and no login are needed. The build master is blood_buildmaster; it builds each commit that is pushed.
 ///
-/// A program comes packed (zstd) with its version, the hash of that packed file. We remember it, so that one that is
-/// here already is not sent again.
+/// A program comes packed (zstd), and its version is its checksum. We remember it, so that one that is here already is
+/// not sent again. The library `builds` of blood_lib keeps the same notes.
 namespace lab_build
 
-pub const BUILDS: str = "https://herobuilds.gent02.grid.tf"
+pub const BUILDS: str = "https://builds.twin.tf"
 
 pub fn builds_url() -> str needs { std.sys.Env } {
-    let said = (std.sys.Env.var("HERO_BUILD_FARM_URL") ?? "").trim().clone()
+    let said = (std.sys.Env.var("HERO_BUILDS_URL") ?? "").trim().clone()
     if said == "" { BUILDS.clone() } else { lab_core.trim_end_matches(said, "/") }
 }
 
@@ -31,14 +31,32 @@ pub enum Fetched {
 }
 
 /// The word that the build master has for this machine.
-pub fn platform_word(uname: str, blood: bool) -> str fails { BuildError } {
+pub fn platform_word(uname: str) -> str fails { BuildError } {
     match uname.trim() {
-        "Linux x86_64" => "intel",
-        "Linux aarch64" => if blood { fail BuildError { text: "there are no built Blood programs for Linux on arm64, build them here: hlab install" } } else { "arm" },
-        // When it has none of a Blood repo for a Mac, it says so.
+        "Linux x86_64" => "linux-x86_64",
         "Darwin arm64" => "macos-arm64",
-        other => fail BuildError { text: "there are no built programs for $other" },
+        other => fail BuildError { text: "there are no built programs for $other, build them here: hlab install" },
     }
+}
+
+/// The version in an ETag: the checksum of the program, with `-zst` after it for the packed one.
+pub fn version_in(etag: str) -> str {
+    let word = etag.trim().replace("W/", "").replace("\"", "")
+    if word.ends_with("-zst") { word[0..word.len() - 4].clone() } else { word }
+}
+
+/// The commit of a program in VERSIONS: a line for each, `program repository commit`.
+pub fn commit_in(versions: str, program: str) -> str {
+    for l in versions.lines() { let w = std.text.split_whitespace(l); if w.len() == 3 && w[0] == program { return w[2].clone() } }
+    ""
+}
+
+/// The last commit of a branch on the Forge.
+priv fn last_commit(repo: str, branch: str) -> str needs { std.sys.Env, std.sys.Process } fails { BuildError } {
+    // It never waits for somebody who types a password.
+    let said = std.text.split_whitespace(run_step("", "env", ["GIT_TERMINAL_PROMPT=0", "git", "ls-remote", "${forge_base_url()}/$repo", "refs/heads/$branch"])?)
+    if said.is_empty() { fail BuildError { text: "$repo has no branch $branch on the Forge" } }
+    said[0].clone()
 }
 
 /// The value of a header, of the last answer when there were more.
@@ -62,36 +80,47 @@ priv fn drop_of(p: lab_core.Paths, program: str) -> str needs { std.sys.Fs } {
 /// Asks for one program. A new one is checked, unpacked, and stands ready as `.NAME.got`.
 pub fn fetch(p: lab_core.Paths, w: Wanted, program: str, platform: str) -> Fetched needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { BuildError } {
     let part = "${p.bin}/.$program.part"
-    let url = "${builds_url()}/packed/${w.repo}/${w.branch}/$platform/$program?wait=false${if w.head { "&head=true" } else { "" }}"
+    let at = "${builds_url()}/latest/${w.branch}/$platform"
+    let commit = ""
+    if w.head {
+        commit = commit_in(versions_at(at)?, program)
+        let last = last_commit(w.repo, w.branch)?
+        if commit != last { return .Later { text: "the last commit is ${last[0..if last.len() > 12 { 12 } else { last.len() }]}" } }
+    }
     let have = drop_of(p, program)
     let args: Vec<str> = ["-sS", "--connect-timeout", "20", "--max-time", "900", "--retry", "2", "-D", "-", "-o", part.clone(), "-w", "\ncode: %{http_code}\n"]
-    if have != "" { args.push("-H"); args.push("If-None-Match: \"$have\"") }
-    args.push(url)
+    if have != "" { args.push("-H"); args.push("If-None-Match: \"$have-zst\"") }
+    args.push("$at/$program.zst")
     std.sys.Fs.remove(part) ?? ()
     let head = run_step("", "curl", args)?
     defer { std.sys.Fs.remove(part) ?? () }
     match header(head, "code") {
         "304" => return .Current,
-        "202" => return .Later { text: said_in(part) },
+        "404" => fail BuildError { text: "$program: the build master has none for this machine on ${w.branch}" },
         "200" => (),
         code => fail BuildError { text: "$program: the build master answers $code: ${said_in(part)}" },
     }
-    let packed = std.sys.Fs.read(part) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot read $part: $kind" } }
-    let sum = std.crypto.Sha256.new()
-    sum.update(packed)
-    let want = header(head, "x-hero-sha256")
-    let got = hex(std.crypto.Sha256.finish(mut sum))
-    if want != got { fail BuildError { text: "$program: what came is not what the build master sent (sha256 $got, not $want)" } }
-    let drop = header(head, "x-hero-drop")
+    let drop = version_in(header(head, "etag"))
     if drop == "" { fail BuildError { text: "$program: the build master does not say its version" } }
+    if drop == have { return .Current }
+    let packed = std.sys.Fs.read(part) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot read $part: $kind" } }
     let bytes = std.compress.zstd.decompress(packed, 4_000_000_000) catch { _ => fail BuildError { text: "$program: cannot unpack it" } }
+    let sum = std.crypto.Sha256.new()
+    sum.update(bytes)
+    let got = hex(std.crypto.Sha256.finish(mut sum))
+    if drop != got { fail BuildError { text: "$program: what came is not what the build master sent (sha256 $got, not $drop)" } }
+    if commit == "" { commit = commit_in(versions_at(at)?, program) }
     let to = "${p.bin}/.$program.got"
     std.sys.Fs.remove(to) ?? ()
     std.sys.Fs.write(to, bytes) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot write $to: $kind" } }
     let _ = run_step("", "chmod", ["755", to.clone()])?
     std.sys.Fs.make_dir_all("${p.var}/blood_lab/installed") ?? ()
     std.sys.write_text("${drop_note(p, program)}.got", drop) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot note the version of $program: $kind" } }
-    .Ready { commit: header(head, "x-hero-commit"), bytes: packed.len() }
+    .Ready { commit, bytes: packed.len() }
+}
+
+priv fn versions_at(at: str) -> str needs { std.sys.Process } fails { BuildError } {
+    run_step("", "curl", ["-fsS", "--connect-timeout", "20", "--max-time", "60", "--retry", "2", "$at/VERSIONS"])?
 }
 
 /// What an answer without a program says, in one line.

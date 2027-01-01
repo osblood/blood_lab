@@ -23,6 +23,7 @@ priv const OWN: str = "
   install [NAME...]        get, build, install and start a deployment or apps
   update [NAME...]         bring what is installed up to date, hlab first
   reset [NAME...]          take all apps away but hlab; data stays
+  connect LINK             use an invitation to another Hero, hero://pair/v1/...; or make one
   help [COMMAND]
 "
 
@@ -91,6 +92,8 @@ pub fn run(given: Vec<str>) -> u8 needs { std.os.Libc, lab.Inside, std.sys.ProcS
         // Without a command nothing was done: 1, as lab.
         if command_line.standard(about, args) is .Some(code) { return if nothing { 1 } else { code } }
         if args == ["--server"] { return provide { std.sys.Signals.Live } { serve(about) } }
+        // An invitation alone is enough.
+        args = with_connect(args)
         let cmd = args[0]
         if cmd == "git-credential" { return cmd_git_credential(args) }
         if hand_over(args) is .Some(code) { return code }
@@ -115,6 +118,7 @@ pub fn run(given: Vec<str>) -> u8 needs { std.os.Libc, lab.Inside, std.sys.ProcS
             "services" => cmd_services(args, 1),
             "proc" => cmd_proc(args),
             "keep" => cmd_keep(args),
+            "connect" => cmd_connect(args),
             "tools" => cmd_tools(args),
             _ => cmd_agent(args),
         }

@@ -3,7 +3,7 @@
 # Brings a machine to `hlab`, in ~/hero/bin. All the rest is done by hlab, and this script ends with it.
 #
 # It downloads hlab from the build master, and hlab downloads the others: `hlab service NAME --download`. That needs no
-# compiler, no code and no login. With --build, or where there is no built hlab (a Mac, Linux on arm64), it gets the
+# compiler, no code and no login. With --build, or where there is no built hlab (Linux on arm64), it gets the
 # language Blood and the repos that hlab is built from, builds it here, and ends with `hlab install`.
 #
 # It can be run again at any time. It never throws work away and never touches data.
@@ -34,7 +34,7 @@ NET_TIMEOUT="${NET_TIMEOUT:-30}"
 
 # Which apps and deployments there are, only hlab knows: `hlab deployments`.
 
-BUILDS_URL="${HERO_BUILD_FARM_URL:-https://herobuilds.gent02.grid.tf}"
+BUILDS_URL="${HERO_BUILDS_URL:-https://builds.twin.tf}"
 BUILDS_URL="${BUILDS_URL%/}"
 # What hlab installs when nobody says what. The same as USUAL in packages/build/deployments.blood.
 USUAL=workstation
@@ -105,7 +105,7 @@ Options:
   -h, --help            Show this help
 
 Environment:
-  HERO_BUILD_FARM_URL  The build master (default: https://herobuilds.gent02.grid.tf)
+  HERO_BUILDS_URL      The build master (default: https://builds.twin.tf)
   FORGE_KEY   Token of the Forge, for when a repo is private (default: the login that is here)
   FORGE_URL   Forge base URL (default: https://forge.ourworld.tf)
   HLAB_REF    Default git branch (default: development)
@@ -172,7 +172,7 @@ check_folders() {
     [[ "$FORGE_URL" =~ ^https?:// ]] || die "FORGE_URL must begin with https://: '$FORGE_URL'"
     [[ "$NET_TIMEOUT" =~ ^[1-9][0-9]*$ ]] || die "NET_TIMEOUT is a number of seconds, not '$NET_TIMEOUT'"
     [ "$(id -u)" -ne 0 ] || [ "$HOME" = /root ] || [ "$HOME" = /var/root ] || die "do not run this with sudo: files in $HOME would belong to root"
-    [[ "$BUILDS_URL" =~ ^https?:// ]] || die "HERO_BUILD_FARM_URL must begin with https://: '$BUILDS_URL'"
+    [[ "$BUILDS_URL" =~ ^https?:// ]] || die "HERO_BUILDS_URL must begin with https://: '$BUILDS_URL'"
     need_space 2
     if [ "$DRY_RUN" -eq 0 ]; then
         mkdir -p "$PATH_BIN" "$PATH_CODE"
@@ -192,42 +192,32 @@ need_space() {
 
 sha256_of() { if has_cmd sha256sum; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-# The programs are packed with zstd, and a new Ubuntu does not have it. Its package can be read without root.
-# Says where zstd is, or nothing.
-find_zstd() {
-    if has_cmd zstd; then command -v zstd; return 0; fi
-    local dir="${XDG_CACHE_HOME:-$HOME/.cache}/hlab_zstd"
-    if [ ! -x "$dir/usr/bin/zstd" ] && has_cmd apt-get && has_cmd dpkg-deb; then
-        rm -rf "$dir"; mkdir -p "$dir"
-        (cd "$dir" && apt-get download zstd && dpkg-deb -x zstd_*.deb .) >/dev/null 2>&1 || true
-    fi
-    if "$dir/usr/bin/zstd" --version >/dev/null 2>&1; then echo "$dir/usr/bin/zstd"; fi
-}
-
-# get_program NAME ZSTD: puts it beside its place, checked and unpacked, as .NAME.hlab_build. Else 1, and says why.
+# get_program NAME PLATFORM: puts it beside its place, checked, as .NAME.hlab_build. Else 1, and says why.
 get_program() {
-    local name="$1" part="$PATH_BIN/.$1.hlab_build" code want
-    # Without a finished build it waits until there is one.
-    code=$(curl -sS --connect-timeout "$NET_TIMEOUT" --max-time 900 --retry 2 -D "$part.head" -o "$part.zst" -w '%{http_code}' \
-        "$BUILDS_URL/packed/$FORGE_ORG/blood_lab/$HLAB_REF/intel/$name?timeout=600") || code="no answer"
-    if [ "$code" != 200 ]; then
-        warn "$name: the build master says $code$([ ! -s "$part.zst" ] || printf ': %s' "$(head -c 200 "$part.zst" | tr -cd '[:print:]')")"
-        rm -f "$part".*; return 1
-    fi
-    want=$(tr -d '\r' < "$part.head" | sed -n 's/^x-hero-sha256: *//Ip' | tail -1)
-    if [ -z "$want" ] || [ "$(sha256_of "$part.zst")" != "$want" ]; then
-        rm -f "$part".*; die "$name: what came is not what the build master sent. Try again"
-    fi
-    if ! "$2" -dqf "$part.zst" -o "$part" || ! chmod 755 "$part"; then rm -f "$part" "$part".*; warn "$name: cannot be unpacked"; return 1; fi
-    rm -f "$part".*
+    local name="$1" part="$PATH_BIN/.$1.hlab_build" from="$BUILDS_URL/latest/$HLAB_REF/$2" want try
+    # A new build may land between the two answers: then they do not fit, and both are asked again.
+    for try in 1 2 3; do
+        want=$(curl -fsS --connect-timeout "$NET_TIMEOUT" --max-time 60 --retry 2 "$from/SHA256SUMS" | awk -v n="$name" '$2 == n {print $1}') || want=""
+        if [ -z "$want" ]; then warn "$name: the build master has none for $2 on $HLAB_REF"; return 1; fi
+        if ! curl -fsS --connect-timeout "$NET_TIMEOUT" --max-time 900 --retry 2 -o "$part" "$from/$name"; then
+            rm -f "$part"; warn "$name: cannot be downloaded from $BUILDS_URL"; return 1
+        fi
+        if [ "$(sha256_of "$part")" = "$want" ]; then chmod 755 "$part"; return 0; fi
+        rm -f "$part"; sleep 1
+    done
+    die "$name: what came is not what the build master sent. Try again"
 }
 
 # 1: there is no built hlab for this machine, so it has to be built.
 download_hlab() {
     STEP="download hlab"
-    local host zstd
+    local host platform
     host="$(uname -s) $(uname -m)"
-    if [ "$host" != "Linux x86_64" ]; then say "There are no built programs for $host: everything is built here"; return 1; fi
+    case "$host" in
+        "Linux x86_64") platform=linux-x86_64 ;;
+        "Darwin arm64") platform=macos-arm64 ;;
+        *) say "There are no built programs for $host: everything is built here"; return 1 ;;
+    esac
     has_cmd curl || die "curl is not installed: sudo apt-get install curl ca-certificates"
     # hero_proc, under all services, is started in it.
     if [ "$ONLY_HLAB" -eq 0 ] && [[ " ${FOR_HLAB[*]-} " != *" --no-start "* ]] && ! has_cmd screen &&
@@ -235,10 +225,8 @@ download_hlab() {
         die "screen is needed to start the services: sudo apt-get install screen"
     fi
     if [ "$DRY_RUN" -eq 1 ]; then say "[dry-run] download hlab and hlab_ui ($HLAB_REF) from $BUILDS_URL to $PATH_BIN"; return 0; fi
-    zstd=$(find_zstd)
-    [ -n "$zstd" ] || die "zstd is needed to unpack the programs: sudo apt-get install zstd (or build them here: --build)"
     say "Downloading hlab ($HLAB_REF) from $BUILDS_URL..."
-    get_program hlab "$zstd" || { warn "hlab cannot be downloaded, so it is built here. That needs a compiler and some minutes"; return 1; }
+    get_program hlab "$platform" || { warn "hlab cannot be downloaded, so it is built here. That needs a compiler and some minutes"; return 1; }
     if [ -z "$("$PATH_BIN/.hlab.hlab_build" apps names 2>/dev/null)" ]; then
         rm -f "$PATH_BIN/.hlab.hlab_build"
         warn "the hlab of the build master does not run on this machine, so it is built here"
@@ -246,7 +234,7 @@ download_hlab() {
     fi
     mv -f "$PATH_BIN/.hlab.hlab_build" "$PATH_BIN/hlab" || die "cannot write $PATH_BIN/hlab"
     # Its window: hlab does its work without.
-    if get_program hlab_ui "$zstd"; then mv -f "$PATH_BIN/.hlab_ui.hlab_build" "$PATH_BIN/hlab_ui"; fi
+    if get_program hlab_ui "$platform"; then mv -f "$PATH_BIN/.hlab_ui.hlab_build" "$PATH_BIN/hlab_ui"; fi
     export PATH="$PATH_BIN:$PATH"
     ok "$("$PATH_BIN/hlab" --version) is in $PATH_BIN"
 }

@@ -12,7 +12,7 @@ curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scri
 
 With `| bash -s -- NAME...` it installs another deployment or some apps, with `--only-hlab` only `hlab`. Also: `--branch NAME`, `--no-start`, `--dry-run`.
 
-**To change the code**, use `| bash -s -- --build`: it gets Blood `0.0.29` and the repos, builds `hlab` here, and ends with `hlab install`. It does so by itself where there is no built `hlab`: on a Mac, and on Linux on arm64. `--pull` and `--force` imply it; `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge. It can be run again at any time.
+**To change the code**, use `| bash -s -- --build`: it gets Blood `0.0.29` and the repos, builds `hlab` here, and ends with `hlab install`. It does so by itself where there is no built `hlab`: on Linux on arm64, and on a Mac with an Intel processor. `--pull` and `--force` imply it; `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge. It can be run again at any time.
 
 ## Deployments
 
@@ -56,6 +56,7 @@ make install        # builds & installs ~/hero/bin/hlab and hlab_ui
 | `hlab tools infocheck [NAME\|PATH] [--json]` | Is the repo declared as it should be |
 | `hlab agent [--claude\|--kimi\|--agy] [--repo NAME\|--dir DIR] [ARGS...]` | Start an AI coding CLI |
 | `hlab init [--dry-run]`, `hlab path`, `hlab cd [QUERY]` | Set up this machine, exports for the shell, find a checkout |
+| `hlab connect 'hero://pair/v1/…'`, or `hlab 'hero://pair/v1/…'` | Use an invitation to another Hero. `hnav` does it, and takes the same words: `init`, `list`, `forget NAME`, `links` |
 | `hlab apps <list\|names\|clean> [--dry-run]` | The Blood apps here, and what is left of old names |
 | `hlab --server` / `--start` / `--status` / `--meta` | The standard commands of a Hero program |
 | `hlab_ui` | Open the native PoraUI window (never starts the server) |

@@ -235,7 +235,7 @@ pub fn bring_proc(p: lab_core.Paths) -> str needs { std.sys.Env, std.sys.Fs, std
     // A Hero with the supervisor in Rust goes on with that one.
     let name = if is_program("${p.bin}/hero_proc") { "hero_proc" } else { "hproc" }
     if !is_program("${p.bin}/$name") {
-        match fetch(p, Wanted { repo: "blood_code/blood_proc", binaries: ["hproc"] }, "hproc", platform_word(machine()?, true)?)? {
+        match fetch(p, Wanted { repo: "blood_code/blood_proc", binaries: ["hproc"] }, "hproc", platform_word(machine()?)?)? {
             .Later { text } => fail BuildError { text: "hproc is not built yet: $text" },
             .Ready { .. } => place(p, "hproc")?,
             .Current => (),

@@ -61,6 +61,18 @@ Every `hlab` subcommand supports `--help` (`hlab COMMAND --help`) and never muta
 | `hlab keep clear REPO` | Remove a version pin by repo or Blood app name. |
 <!-- mdbooklet:avoid-break-end -->
 
+## Other Heroes
+
+<!-- mdbooklet:avoid-break-start -->
+| Command | Purpose and Key Options |
+|---|---|
+| `hlab connect 'hero://pair/v1/KEY/SECRET?name=NAME'` | Use an invitation: you become a full admin of that Hero. `hlab LINK` alone does the same. Quote the link, because of the `?`. |
+| `hlab connect KEY SECRET` | The same with the key and the secret apart. |
+| `hlab connect <init\|list\|forget NAME\|links>` | Make an invitation, list the Heroes you can reach, take one off the list, or let a click on a link open `hnav`. |
+<!-- mdbooklet:avoid-break-end -->
+
+`hnav` does the work and takes the same words, so it has to be installed: `hlab service hnav --download`. Afterwards `hnav NAME:SERVICE/HAPP` opens a happ of that Hero.
+
 ## Repositories and Forgejo
 
 <!-- mdbooklet:avoid-break-start -->

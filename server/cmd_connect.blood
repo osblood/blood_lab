@@ -1,0 +1,17 @@
+/// `hlab connect`: invitations to other Heroes. hnav reads them and does the work, so there is one program that knows
+/// how a link looks.
+namespace lab
+
+/// `hlab LINK` is `hlab connect LINK`.
+priv fn with_connect(args: Vec<str>) -> Vec<str> {
+    if args.is_empty() || !args[0].starts_with("hero://pair/") { return args.clone() }
+    let out: Vec<str> = ["connect"]
+    for a in args { out.push(a.clone()) }
+    out
+}
+
+priv fn cmd_connect(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let hnav = "${lab_core.paths().bin}/hnav"
+    if !lab_build.is_program(hnav) { return failed("connect", "hnav does this, and it is not here: hlab service hnav --download") }
+    failed("connect", become(hnav, args, ""))
+}
