@@ -34,12 +34,14 @@ component Members(name: string, members: [string])
 
 component Deployments()
     event started(id: string)
-    state name: string = "workstation"
-    state extra: string = ""
-    state pull: bool = false
-    state no_start: bool = false
-    state no_self: bool = false
-    state dry: bool = false
+    state name: string = "workstation" keep
+    state extra: string = "" keep
+    state pull: bool = false keep
+    state no_start: bool = false keep
+    state no_self: bool = false keep
+    bind dry: bool = false
+    # What is asked: the verb.
+    state verb: string = ""
     state resetting: bool = false
     query sets = blood_lab.deployments.deployment_list()
     let all = sets.?value.orValue([])
@@ -47,6 +49,15 @@ component Deployments()
     let typed = extra.split(",").map(w, w.trim()).filter(w, w != "")
     let names = typed.size() > 0 ? typed : [name]
     let what = names.join(", ")
+    let about = {
+        "Install": "Repos that are not here are cloned, what is not the newest is built on this machine and installed, and services are started. One that runs is restarted when its program is new.",
+        "Update": "What has something new is built on this machine and installed. Its service is restarted when it runs.",
+        "Download": "The built programs come from the build master and replace those that are here. Services are started or restarted.",
+        "Start": "The services that do not run are started.",
+        "Restart": "All their services are restarted. Who uses them now has to wait or gets an error.",
+        "Stop": "All their services stop. Who uses them now gets an error."}
+    let word = verb == "Update all" ? "Update" : verb == "Download the last commit" ? "Download" : verb
+    let also = (word == "Install" && pull ? " The checkouts are updated first." : "") + ((word == "Install" || word == "Download") && no_start ? " Nothing is started that does not run." : "") + (word == "Update" ? (no_self ? " hlab itself stays as it is." : " hlab itself goes first when it has something new.") : "") + (verb == "Download the last commit" ? " It waits until the last commit is built." : "")
     action install(names: [string]) = call blood_lab.deployments.install_start(req={names=names, pull=pull, no_start=no_start, dry_run=dry})
         on ok: emit started(id=result)
         on err: toast danger err.message
@@ -60,7 +71,6 @@ component Deployments()
         on ok: emit started(id=result)
         on err: toast danger err.message
     action turn(names: [string], verb: string) = call blood_lab.services.service_set_start(req={names=names, verb=verb})
-        confirm "Do this with all services of it?"
         on ok: emit started(id=result)
         on err: toast danger err.message
     Column gap=3 width="fill"
@@ -85,26 +95,46 @@ component Deployments()
                     Switch label="Leave hlab itself as it is" value<=>no_self
                 Row gap=2 wrap=true
                     Button "Install" tone=primary disabled=install.running
-                        on click: install(names=names)
+                        on click
+                            if dry: install(names=names)
+                            if not dry: set verb = "Install"
                     Button "Update" disabled=update.running
-                        on click: update(names=names)
+                        on click
+                            if dry: update(names=names)
+                            if not dry: set verb = "Update"
                     Button "Update all that is here" disabled=update.running
-                        on click: update(names=[])
+                        on click
+                            if dry: update(names=[])
+                            if not dry: set verb = "Update all"
                     Button "Download" disabled=(dry || download.running)
-                        on click: download(names=names, newest=false)
+                        on click: set verb = "Download"
                     Button "Download the last commit" disabled=(dry || download.running)
-                        on click: download(names=names, newest=true)
+                        on click: set verb = "Download the last commit"
                     Button "Start" disabled=(dry || turn.running)
-                        on click: turn(names=names, verb="start")
+                        on click: set verb = "Start"
                     Button "Restart" disabled=(dry || turn.running)
-                        on click: turn(names=names, verb="restart")
+                        on click: set verb = "Restart"
                     Button "Stop" disabled=(dry || turn.running)
-                        on click: turn(names=names, verb="stop")
+                        on click: set verb = "Stop"
                     Button "Reset" tone=danger disabled=reset.running
                         on click
                             if dry: reset(names=names, yes=false)
                             if not dry: set resetting = true
+                if dry
+                    Note "Download, Start, Restart and Stop cannot say it first: switch off Only say what would be done. They then ask before they do it."
                 Note "Install and Update build on this machine. Download gets the built programs from the build master. Reset takes the apps away; the data, the checkouts and hlab stay."
+        Confirm title=(verb == "Update all" ? "Update all that is installed?" : verb == "Download the last commit" ? "Download the last commit of " + what + "?" : verb + " " + what + "?") open=(verb != "") verb=word tone=(word == "Restart" || word == "Stop" ? "danger" : "primary") effect=(about[?word].orValue("") + also)
+            on cancel: set verb = ""
+            on confirm
+                if verb == "Install": install(names=names)
+                if verb == "Update": update(names=names)
+                if verb == "Update all": update(names=[])
+                if verb == "Download": download(names=names, newest=false)
+                if verb == "Download the last commit": download(names=names, newest=true)
+                if verb == "Start": turn(names=names, verb="start")
+                if verb == "Restart": turn(names=names, verb="restart")
+                if verb == "Stop": turn(names=names, verb="stop")
+                set verb = ""
         Confirm title=("Take " + what + " away?") open=resetting verb="Take away" type=what effect="The apps are stopped, taken out of hero_proc, and their programs are removed. All data and checkouts stay."
             on cancel: set resetting = false
             on confirm

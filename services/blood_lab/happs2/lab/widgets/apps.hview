@@ -10,12 +10,24 @@ component Apps()
     state lines: [{app: string, lines: [string], problems: [string]}] = []
     state was_dry: bool = true
     state cleaned: bool = false
-    state to_restart: string = ""
+    # What is asked: the verb, and the app.
+    state verb: string = ""
+    state app: string = ""
     query apps = blood_lab.apps.apps_list()
         refresh every 20s
     let rows = apps.?value.orValue([])
     let found = lines.filter(l, l.lines.size() > 0 || l.problems.size() > 0)
     let fine = lines.filter(l, l.lines.size() == 0 && l.problems.size() == 0)
+    let about = {"Restart": "Who uses it now has to wait or gets an error.", "Install": "Its repo is cloned when it is not here, built on this machine, and installed. Its service is started.", "Update": "It is built on this machine when it has something new, and installed. Its service is restarted when it runs.", "Download": "The programs of its last commit come from the build master and replace those that are here. Its service is started or restarted."}
+    # What is old is looked up first, so that the question can say it.
+    action look_old(names: [string]) = call blood_lab.apps.apps_clean(req={names=names, dry=true})
+        on ok
+            set lines = result
+            set cleaned = true
+            set was_dry = true
+            if result.exists(l, l.lines.size() > 0): set cleaning = true
+            if not result.exists(l, l.lines.size() > 0): toast success "There is nothing old"
+        on err: toast danger err.message
     action clean(names: [string], dry: bool) = call blood_lab.apps.apps_clean(req={names=names, dry=dry})
         on ok
             set lines = result
@@ -44,8 +56,8 @@ component Apps()
                 on click: reload apps
             Button "What is old?" size=sm disabled=clean.running
                 on click: clean(names=picked, dry=true)
-            Button "Take old programs away" size=sm tone=danger disabled=clean.running
-                on click: set cleaning = true
+            Button "Take old programs away" size=sm tone=danger disabled=(clean.running || look_old.running)
+                on click: look_old(names=picked)
             Note (picked.size() == 0 ? "Of all apps. Pick some for only those." : "Of " + picked.join(", "))
         if cleaned
             Card title=(was_dry ? "This would go: nothing is changed yet" : "This is gone")
@@ -78,25 +90,35 @@ component Apps()
                 Row gap=1 align=center
                     if a.missing.size() > 0
                         Button "Install" size=sm tone=primary
-                            on click: install(names=[a.app])
+                            on click
+                                set app = a.app
+                                set verb = "Install"
                     else
                         Button "Update" size=sm
-                            on click: update(names=[a.app])
+                            on click
+                                set app = a.app
+                                set verb = "Update"
                     Button "Download" size=sm
-                        on click: download(names=[a.app])
+                        on click
+                            set app = a.app
+                            set verb = "Download"
                     if a.server != "" && a.missing.size() == 0
                         Button (a.state == "running" ? "Restart" : "Start") size=sm
                             on click
-                                if a.state == "running": set to_restart = a.app
+                                set app = a.app
+                                if a.state == "running": set verb = "Restart"
                                 if a.state != "running": turn(name=a.app, verb="start")
             empty
                 EmptyState "No apps" icon="layout_dashboard"
-        Confirm title=("Restart " + to_restart + "?") open=(to_restart != "") verb="Restart" effect="Who uses it now has to wait or gets an error."
-            on cancel: set to_restart = ""
+        Confirm title=(verb + " " + app + "?") open=(verb != "") verb=verb tone=(verb == "Restart" ? "danger" : "primary") effect=about[?verb].orValue("")
+            on cancel: set verb = ""
             on confirm
-                turn(name=to_restart, verb="restart")
-                set to_restart = ""
-        Confirm title="Take old programs away?" open=cleaning verb="Take away" effect="Programs and services of an older name go out of hero_proc and ~/hero/bin. Ask first what is old, to see which."
+                if verb == "Restart": turn(name=app, verb="restart")
+                if verb == "Install": install(names=[app])
+                if verb == "Update": update(names=[app])
+                if verb == "Download": download(names=[app])
+                set verb = ""
+        Confirm title="Take old programs away?" open=cleaning verb="Take away" effect="This is done in hero_proc and ~/hero/bin:" details=found.filter(l, l.lines.size() > 0).map(l, [l.app, l.lines.join("\n")])
             on cancel: set cleaning = false
             on confirm
                 set cleaning = false

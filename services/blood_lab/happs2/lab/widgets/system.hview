@@ -4,10 +4,11 @@ use blood_lab.repo
 
 component System()
     event started(id: string)
-    state shell: string = "bash"
-    state find: string = ""
-    state agent: string = "--claude"
-    state repo: string = ""
+    state shell: string = "bash" keep
+    state find: string = "" keep
+    state agent: string = "--claude" keep
+    state repo: string = "" keep
+    state asking: bool = false
     query info = blood_lab.system.info()
     query paths = blood_lab.system.paths()
     query lines = blood_lab.system.path_exports(shell=shell)
@@ -44,7 +45,7 @@ component System()
                     Button "What would be done?" size=sm disabled=init.running
                         on click: init(dry=true)
                     Button "Set up" size=sm tone=primary disabled=init.running
-                        on click: init(dry=false)
+                        on click: set asking = true
             Text "Makes the folders, looks whether hero_proc and hero_router answer, installs the skills and takes old program names away." tone=mut
         Card title="Folders"
             KeyValue [["Hero", paths.?value.?root.orValue("")], ["Code", paths.?value.?code.orValue("")], ["Build", paths.?value.?build.orValue("")], ["Data", paths.?value.?var.orValue("")], ["Sockets", paths.?value.?sockets.orValue("")], ["Programs", paths.?value.?bin.orValue("")], ["Settings", paths.?value.?cfg.orValue("")]]
@@ -52,8 +53,8 @@ component System()
             slot actions
                 Row gap=2 align=center
                     Segmented options=["bash", "zsh", "sh", "json"] value<=>shell
-                    CopyButton lines.?value.orValue("") size=sm
-            Code lines.?value.orValue("")
+                    CopyButton lines.?fresh.orValue("") size=sm
+            Code lines.?fresh.orValue("")
         Card title="Where is a repo?"
             Row gap=2 align=center wrap=true
                 TextInput value<=>find placeholder="Part of its name" find=true
@@ -64,10 +65,15 @@ component System()
                     Note "None has that name"
         Card title="An agent in your terminal"
             Column gap=2
-                Text "An agent needs a terminal of its own. Copy this line to one." tone=mut
+                Text "It needs a terminal of its own. Copy this line to one. Without a repo it shows the numbered models, and --model NUMBER starts one." tone=mut
                 Row gap=2 align=end wrap=true
                     Segmented options=["--claude", "--kimi", "--agy"] labels=["Claude", "Kimi", "AGY"] value<=>agent
                     Select ([""] + repos.?value.orValue([]).map(r, r.name)) labels=(["In the folder you are in"] + repos.?value.orValue([]).map(r, r.name)) value<=>repo width="260px"
                     TextInput value<=>repo placeholder="or type a part of its name" mono=true width="220px"
                     Text agent_line mono=true
                     CopyButton agent_line size=sm
+        Confirm title="Set up this machine?" open=asking verb="Set up" tone="primary" effect="Folders that are missing are made, the skills are installed over what is there, and old program names go out of hero_proc and ~/hero/bin. What would be done? says it without doing it."
+            on cancel: set asking = false
+            on confirm
+                set asking = false
+                init(dry=false)

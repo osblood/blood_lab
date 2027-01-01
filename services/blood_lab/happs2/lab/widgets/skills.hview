@@ -2,10 +2,11 @@
 use blood_lab.skills
 
 component Skills()
-    state how: string = "all"
-    state text: string = ""
-    state open: string = ""
+    state how: string = "all" keep
+    state text: string = "" keep
+    state open: string = "" keep
     state plan: string = ""
+    state asking: bool = false
     query all = blood_lab.skills.skills_list()
     query checked = blood_lab.skills.skills_validate()
     query found = blood_lab.skills.skills_find(query=text.trim())
@@ -37,7 +38,7 @@ component Skills()
             Button "What would be installed?" size=sm disabled=sync.running
                 on click: sync(dry=true)
             Button "Install the skills" size=sm tone=primary disabled=sync.running
-                on click: sync(dry=false)
+                on click: set asking = true
             Note plan
         LoadError of=all title="Could not load the skills" method="blood_lab.skills.skills_list" retry=true
             on retry: reload all
@@ -49,14 +50,16 @@ component Skills()
             Card title=s.name
                 slot actions
                     Row gap=2 align=center
-                        CopyButton body.?value.orValue("") size=sm
+                        CopyButton body.?fresh.orValue("") size=sm
                         Button "Close" size=sm
                             on click: set open = ""
                 Column gap=2
                     Text s.description tone=mut
                     KeyValue [["From", s.source], ["Tags", s.tags.join(", ")], ["Technology", s.technology.join(", ")], ["Related", s.links.join(", ")]]
                     LoadError of=body title="Could not read the skill" method="blood_lab.skills.skill_show"
-                    Markdown body.?value.orValue("")
+                    if body.loading && !body.?fresh.hasValue()
+                        Spinner label="Reading"
+                    Markdown body.?fresh.orValue("")
         Row gap=2 align=end wrap=true
             Field "Find by"
                 Segmented options=["all", "text", "tag", "tech", "purpose"] labels=["Everything", "Text", "Tag", "Technology", "Purpose"] value<=>how
@@ -77,3 +80,8 @@ component Skills()
                     on click: set open = s.name
             empty
                 EmptyState "No skill found" icon="sparkles"
+        Confirm title="Install the skills?" open=asking verb="Install" tone="primary" effect="Those of hero_skills and blood_skills are written for Claude and AGY, over what is there. Installed ones that are no longer in these repos are removed. What would be installed? says how many."
+            on cancel: set asking = false
+            on confirm
+                set asking = false
+                sync(dry=false)

@@ -20,7 +20,14 @@ state tab: string = "services" route
 state task: string = "" route
 # Kept here, so that going to another tab does not lose them. Build and Apps work on the same picks.
 state picked: [string] = []
-state message: string = ""
+state message: string = "" keep
+state all_message: string = ""
+# "Only say what would be done" is on at first, and stays as it is put until the window is shut.
+state deploy_dry: bool = true
+state build_dry: bool = true
+# These two stay when another tab is chosen, but never come back on by themselves the next time.
+state fast: bool = false
+state repair: string = "0"
 
 query proc = blood_lab.services.proc_status()
     refresh every 10s
@@ -60,12 +67,12 @@ Column gap=3 padding=5 width="fill" scroll=true
         Tab "Services" value="services"
             Services
         Tab "Deployments" value="deployments"
-            Deployments
+            Deployments dry<=>deploy_dry
                 on started
                     set task = id
                     set tab = "tasks"
         Tab "Build" value="build"
-            Build picked<=>picked
+            Build picked<=>picked dry<=>build_dry fast<=>fast repair<=>repair
                 on started
                     set task = id
                     set tab = "tasks"
@@ -75,7 +82,7 @@ Column gap=3 padding=5 width="fill" scroll=true
                     set task = id
                     set tab = "tasks"
         Tab "Repos" value="repos"
-            Repos message<=>message
+            Repos message<=>message all_message<=>all_message
                 on started
                     set task = id
                     set tab = "tasks"

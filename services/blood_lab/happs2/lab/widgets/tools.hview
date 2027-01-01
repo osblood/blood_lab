@@ -3,7 +3,7 @@ use blood_lab.repo
 use blood_lab.tools
 
 component Tools()
-    state name: string = ""
+    state name: string = "" keep
     state asked: string = ""
     state asking: bool = false
     query repos = blood_lab.repo.repo_list()

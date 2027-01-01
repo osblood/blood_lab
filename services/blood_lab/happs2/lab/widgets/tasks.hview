@@ -10,8 +10,8 @@ component Tasks()
         refresh every 3s
     let rows = tasks.?value.orValue([])
     let shown = rows.filter(t, t.id == task)
-    action stop(id: string) = call blood_lab.tasks.task_stop(id=id)
-        confirm "Stop this task? What it did already stays done."
+    action stop(id: string, command: string) = call blood_lab.tasks.task_stop(id=id)
+        confirm {title="Stop " + command + "?", effect="What it did already stays done.", verb="Stop"}
         on ok
             reload tasks
             toast (result ? "It is stopped" : "It was at its end already")
@@ -36,14 +36,14 @@ component Tasks()
                         Badge t.state tone=(t.state == "succeeded" ? "success" : t.running ? "warning" : "danger")
                         if t.running
                             Button "Stop" size=sm tone=danger disabled=stop.running
-                                on click: stop(id=t.id)
+                                on click: stop(id=t.id, command=t.command)
                 Column gap=2
                     if t.error != ""
                         Alert t.error tone="danger"
                     if not t.running
                         Note ("Exit code " + string(t.exit_code))
                     LoadError of=log title="Could not read what it says" method="blood_lab.tasks.task_log"
-                    LogView text=log.?value.orValue("") height=380 empty=(t.running ? "It said nothing yet" : "It said nothing")
+                    LogView text=log.?fresh.orValue("") height=380 empty=(log.loading && !log.?fresh.hasValue() ? "Reading" : t.running ? "It said nothing yet" : "It said nothing")
         Table rows as t key=t.id selected=task search=true
             on select: set task = key
             Col "Command" by=t.command

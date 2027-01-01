@@ -4,20 +4,23 @@ use blood_lab.build
 component Build()
     event started(id: string)
     bind picked: [string] = []
-    state other: string = ""
-    state after: string = "restart"
-    state fast: bool = false
-    state pull: bool = false
-    state run_tests: bool = false
-    state release: bool = false
-    state check_only: bool = false
-    state repair: string = "0"
-    state dry: bool = false
+    state other: string = "" keep
+    state after: string = "restart" keep
+    bind fast: bool = false
+    state pull: bool = false keep
+    state run_tests: bool = false keep
+    state release: bool = false keep
+    state check_only: bool = false keep
+    bind repair: string = "0"
+    bind dry: bool = false
     state asking: bool = false
     query targets = blood_lab.build.build_list()
     let typed = other.split(",").map(w, w.trim()).filter(w, w != "")
     let names = picked + typed
     let what = names.size() == 0 ? "all apps" : names.join(", ")
+    # Alone it builds in target/ and changes nothing else.
+    let asks = !dry && (names.size() == 0 || (!check_only && (after != "nothing" || repair != "0")))
+    let then = check_only ? "Types, lint and tests are looked at, nothing is built." : after == "nothing" ? "The programs stay in target/." : after == "install" ? "The programs are installed over those that are here. No service is restarted." : after == "start" ? "The programs are installed over those that are here, and services that do not run are started." : "The programs are installed over those that are here, and their services are restarted: who uses them has to wait or gets an error."
     action build(names: [string]) = call blood_lab.build.build_start(req={names=names, install=(after == "install"), start=(after == "start"), restart=(after == "restart"), fast=fast, pull=pull, run_tests=run_tests, release=release, check_only=check_only, repair=int(repair), dry_run=dry})
         on ok: emit started(id=result)
         on err: toast danger err.message
@@ -28,8 +31,8 @@ component Build()
             slot actions
                 Button (check_only ? "Check" : dry ? "Say what would be done" : "Build") tone=primary disabled=build.running
                     on click
-                        if names.size() == 0 && not dry: set asking = true
-                        if names.size() > 0 || dry: build(names=names)
+                        if asks: set asking = true
+                        if not asks: build(names=names)
             Column gap=3
                 Field "Also these" hint="Repos or deployments, with a comma between"
                     TextInput value<=>other placeholder="core" mono=true
@@ -62,8 +65,8 @@ component Build()
                 Text t.binaries.join(" ") mono=true
             empty
                 EmptyState "No apps" icon="play"
-        Confirm title="Build all apps?" open=asking verb="Build all" tone="primary" effect="No app is picked, so all of them are built. That can take very long."
+        Confirm title=((check_only ? "Check " : "Build ") + what + "?") open=asking verb=(check_only ? "Check" : names.size() == 0 ? "Build all" : "Build") tone="primary" effect=((names.size() == 0 ? "No app is picked, so it is done for all of them. That can take very long. " : "") + then + (pull ? " The checkouts are updated first." : "") + (repair != "0" ? " When the code is broken, an AI agent changes it without asking." : ""))
             on cancel: set asking = false
             on confirm
                 set asking = false
-                build(names=[])
+                build(names=names)

@@ -2,9 +2,9 @@
 use blood_lab.services
 
 component Services()
-    state show: string = "all"
+    state show: string = "all" keep
     state log_of: string = ""
-    state lines: string = "200"
+    state lines: string = "200" keep
     state ask: string = ""
     state ask_verb: string = ""
     state k_service: string = ""
@@ -48,10 +48,11 @@ component Services()
             toast success ("Kept " + service + " at " + commit)
         on err: toast danger err.message
     action unkeep(service: string) = call blood_lab.services.keep_clear(service=service)
-        confirm "Let updates change this one again?"
+        confirm {title="Let " + service + " go?", effect="Updates change it again.", verb="Let go", tone="primary"}
         on ok
             reload keeps
-            toast success "It is not kept any more"
+            if result: toast success (service + " is not kept any more")
+            if not result: toast warning (service + " was not kept")
         on err: toast danger err.message
     Column gap=3 width="fill"
         LoadError of=services title="Could not load the services" method="blood_lab.services.service_list" retry=true
@@ -69,7 +70,7 @@ component Services()
                         Button "Close" size=sm
                             on click: set log_of = ""
                 LoadError of=log title="Could not read the log" method="blood_lab.services.service_logs"
-                LogView text=log.?value.orValue("") height=360
+                LogView text=log.?fresh.orValue("") height=360 empty=(log.loading && !log.?fresh.hasValue() ? "Reading" : "It said nothing")
         Segmented options=["all", "running", "stopped", "failed"] labels=["All", "Running", "Stopped", "Failed"] value<=>show
         Row gap=2 align=center
             Button "Look again" size=sm disabled=(services.loading || keeps.loading)

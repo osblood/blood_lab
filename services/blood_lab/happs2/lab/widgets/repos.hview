@@ -1,5 +1,90 @@
 # Repos: the checkouts of this machine with all that Git does with them, and the repos on the Forge.
 use blood_lab.repo
+use blood_lab.tasks
+
+# The question before a push. It first lets hlab say what would be pushed, on the branch that the person saw. For one repo it asks
+# that once more before the push, and stops when the answer is another one. `name` empty: all checkouts.
+component PushQuestion(name: string, branch: string, message: string, hotfix: bool, force: bool)
+    event started(id: string)
+    event closed()
+    state first: string = ""
+    state second: string = ""
+    state before: string = ""
+    state failed: string = ""
+    state changed: bool = false
+    state sent: bool = false
+    let id = second != "" ? second : first
+    query look = blood_lab.tasks.task_get(id=id)
+        when id != ""
+        refresh every 1s
+    let done = id != "" && look.?fresh.hasValue() && !look.?fresh.?running.orValue(true)
+    let good = done && look.?fresh.?exit_code.orValue(1) == 0
+    query said = blood_lab.tasks.task_log(req={id=id, lines=5000})
+        when done
+        refresh every 2s
+    let text = done ? said.?fresh.orValue("") : ""
+    # Of all checkouts: which go, and which cannot.
+    let going = text.split("\n").filter(l, l.contains(" would push: ") && !l.startsWith("[")).map(l, l.split(" would push: ")[0].trim())
+    let stuck = text.split("\n").filter(l, l.startsWith("✗ "))
+    let none = name != "" && text.contains("nothing to push")
+    # Of all, those that can go do go, also when others cannot.
+    let ready = text != "" && !none && (name != "" || going.size() > 0) && (good || name == "") && second == "" && !sent
+    let differs = second != "" && text != "" && (text != before || !good)
+    let same = second != "" && text != "" && text == before && good
+    action ask(again: bool) = call blood_lab.repo.repo_push_start(req={name=name, message=message, branch=branch, hotfix=hotfix, force=force, dry_run=true})
+        on ok
+            if again: set second = result
+            if not again: set first = result
+        on err: set failed = err.message
+    action push = call blood_lab.repo.repo_push_start(req={name=name, message=message, branch=branch, hotfix=hotfix, force=force, dry_run=false})
+        on ok: emit started(id=result)
+        on err
+            set failed = err.message
+            set second = ""
+            set sent = false
+    every 300ms
+        if first == "" && failed == "" && !ask.running: ask(again=false)
+        if same && !sent && !push.running
+            set sent = true
+            push()
+        if differs && !sent
+            set changed = true
+            set first = second
+            set second = ""
+    Modal title=(name == "" ? "Push all of these?" : "Push " + name + "?") open=true width=720
+        on close: emit closed()
+        Column gap=3
+            if name != ""
+                KeyValue [["Branch", branch], ["Message", message.trim() == "" ? "none: hlab makes one when there is something to commit" : message]]
+            else
+                KeyValue [["Message", message]]
+                if text != ""
+                    KeyValue [[string(going.size()) + " repos go", going.join(", ")]]
+            if failed != ""
+                Alert failed tone="danger"
+            if changed
+                Alert "It changed since you were asked. Nothing was pushed. This is how it is now:" tone="warning"
+            if done && text != "" && !good
+                Alert (name == "" ? "These cannot be pushed:\n" + stuck.join("\n") : "It cannot be pushed as it is.") tone="warning"
+            if text != ""
+                LogView text=text height=260
+            elif failed == ""
+                Spinner label=(second != "" ? "Looking whether it is still so" : name == "" ? "Looking at each checkout. This can take a minute" : "Looking what would be pushed")
+            Text ("Every changed file above is committed with this message, and goes to the Forge." + (hotfix ? " Also when the branch is main or integration: it then goes there directly, not by way of development." : "") + (force ? " Also when the branch is protected." : "")) tone=mut
+            if name == ""
+                Note "What changes in them from now on goes along."
+            Note "When the Forge has other changes in the same places, an AI agent (claude) on this machine may change the files to solve the conflicts, and commit the result here. That is not pushed: you look at it first."
+        slot actions
+            Button "Cancel" tone=quiet disabled=sent
+                on click: emit closed()
+            Button (name == "" ? "Push all" : "Push") tone=(hotfix || force ? "danger" : "primary") solid=true disabled=(not ready)
+                on click
+                    set failed = ""
+                    set changed = false
+                    set before = text
+                    if name == "": set sent = true
+                    if name == "": push()
+                    if name != "": ask(again=true)
 
 # One checkout that is open. Each has its own, so that nothing known or switched on for another repo is taken for this one.
 component RepoCard(r: {name: string, path: string, branch: string, dirty: bool}, pulling: bool = false)
@@ -14,6 +99,8 @@ component RepoCard(r: {name: string, path: string, branch: string, dirty: bool},
     state force: bool = false
     state dry: bool = false
     state asking: bool = false
+    # The branch that the person saw: the list may be read again while the question is open.
+    state asked_branch: string = ""
     query branches = blood_lab.repo.repo_branches(name=r.name)
     query info = blood_lab.repo.repo_info(name=r.name)
     let on_forge = info.loading ? "asking" : info.?error.?message.orValue("") != "" || !info.?value.hasValue() ? "not known" : info.?value.?full_name.orValue("") + (info.?value.?private.orValue(true) ? ", private" : ", public") + ", usual branch " + info.?value.?default_branch.orValue("")
@@ -23,10 +110,8 @@ component RepoCard(r: {name: string, path: string, branch: string, dirty: bool},
             emit changed()
             toast success ("Committed: " + result)
         on err: toast danger err.message
-    action push(dry: bool) = call blood_lab.repo.repo_push_start(req={name=r.name, message=message, branch="", hotfix=hotfix, force=force, dry_run=dry})
-        on ok
-            if not dry: set message = ""
-            emit started(id=result)
+    action look = call blood_lab.repo.repo_push_start(req={name=r.name, message=message, branch=r.branch, hotfix=hotfix, force=force, dry_run=true})
+        on ok: emit started(id=result)
         on err: toast danger err.message
     action switch_to(branch: string, create: bool) = call blood_lab.repo.repo_switch(req={name=r.name, branch=branch, create=create})
         on ok
@@ -64,38 +149,45 @@ component RepoCard(r: {name: string, path: string, branch: string, dirty: bool},
                     on click: emit pull()
                 Button "Commit" disabled=(message.trim() == "" || commit.running)
                     on click: commit()
-                Button (dry ? "What would be pushed?" : "Commit and push") tone=primary disabled=(push.running || (r.dirty && message.trim() == "" && not dry))
+                Button (dry ? "What would be pushed?" : "Commit and push") tone=primary disabled=(look.running || (r.dirty && message.trim() == "" && not dry))
                     on click
-                        if dry: push(dry=true)
+                        if dry: look()
+                        set asked_branch = r.branch
                         if not dry: set asking = true
-            Confirm title=("Push " + r.name + "?") open=asking verb="Push" tone=(hotfix || force ? "danger" : "primary") effect=((r.dirty ? "Everything that is changed in the checkout is committed, and " : "What is committed here ") + "goes to the Forge, on the branch " + r.branch + "." + (hotfix ? " Also when that is main or integration: it then goes there directly, not by way of development." : "") + (force ? " Also when that branch is protected." : ""))
-                on cancel: set asking = false
-                on confirm
-                    set asking = false
-                    push(dry=false)
+            if asking
+                PushQuestion name=r.name branch=asked_branch message=message hotfix=hotfix force=force
+                    on started
+                        set asking = false
+                        set message = ""
+                        emit started(id=id)
+                    on closed
+                        set asking = false
+                        emit changed()
 
 component Repos()
     bind message: string = ""
+    bind all_message: string = ""
     event started(id: string)
-    state side: string = "here"
+    state side: string = "here" keep
     # The checkout that is open.
-    state name: string = ""
+    state name: string = "" keep
     # What the last pull said. It stays until it is closed.
     state said_of: string = ""
     state said: string = ""
     state all_open: bool = false
+    state all_asking: bool = false
     state all_hotfix: bool = false
     state all_force: bool = false
     # On the Forge.
-    state text: string = ""
-    state org: string = ""
-    state asked_text: string = ""
-    state asked_org: string = ""
-    state clone_url: string = ""
+    state text: string = "" keep
+    state org: string = "" keep
+    state asked_text: string = "" keep
+    state asked_org: string = "" keep
+    state clone_url: string = "" keep
     state new_open: bool = false
-    state n_repo: string = ""
-    state n_about: string = ""
-    state n_branch: string = "development"
+    state n_repo: string = "" keep
+    state n_about: string = "" keep
+    state n_branch: string = "development" keep
     state n_public: bool = false
     state to_delete: string = ""
     state to_show: string = ""
@@ -116,10 +208,8 @@ component Repos()
     action pull_all = call blood_lab.repo.repo_pull_start(name="")
         on ok: emit started(id=result)
         on err: toast danger err.message
-    action push_all(dry: bool) = call blood_lab.repo.repo_push_start(req={name="", message=message, branch="", hotfix=all_hotfix, force=all_force, dry_run=dry})
-        on ok
-            if not dry: set message = ""
-            emit started(id=result)
+    action look_all = call blood_lab.repo.repo_push_start(req={name="", message=all_message, branch="", hotfix=all_hotfix, force=all_force, dry_run=true})
+        on ok: emit started(id=result)
         on err: toast danger err.message
     action clone(repo: string) = call blood_lab.repo.repo_clone_start(repo=repo)
         on ok: emit started(id=result)
@@ -155,7 +245,9 @@ component Repos()
                 Note (string(rows.size()) + " checkouts, " + string(dirty.size()) + " with changes that are not committed")
             else
                 Button "New repo" size=sm tone=primary
-                    on click: set new_open = true
+                    on click
+                        set n_public = false
+                        set new_open = true
                 Note (me.?value.hasValue() ? "You are " + me.?value.?login.orValue("") : "")
         if side == "here"
             Column gap=3 width="fill"
@@ -250,25 +342,33 @@ component Repos()
         Modal title="Push all checkouts" open=all_open
             on close: set all_open = false
             Column gap=3
-                Text "Every checkout here that is of our Forge and has something to push, Blood or not: all that is changed in it is committed, and it is pushed. poraui and blood_lib go first. Repos of elsewhere are left alone." tone=mut
+                Text "Every checkout here that is of our Forge and has something to push, Blood or not: all that is changed in it is committed, and it is pushed. poraui and blood_lib go first. Repos of elsewhere are left alone. Before anything is pushed you see which they are." tone=mut
                 Field "What changed" hint="The same message for all"
-                    TextArea value<=>message rows=2
+                    TextArea value<=>all_message rows=2
                 Switch label="Also to main or integration" value<=>all_hotfix
                 Switch label="Also to a protected branch" value<=>all_force
                 if all_hotfix || all_force
                     Alert ("This goes for all of them: " + (all_hotfix ? "what stands on main or integration is pushed there directly" : "") + (all_hotfix && all_force ? ", and " : "") + (all_force ? "protected branches are pushed to as well" : "") + ".") tone="warning"
             slot actions
-                Button "What would be pushed?" disabled=push_all.running
+                Button "What would be pushed?" disabled=look_all.running
                     on click
                         set all_open = false
-                        push_all(dry=true)
-                Button "Push all" tone=primary disabled=(message.trim() == "" || push_all.running)
+                        look_all()
+                Button "Push all…" tone=primary disabled=(all_message.trim() == "")
                     on click
                         set all_open = false
-                        push_all(dry=false)
+                        set all_asking = true
+        if all_asking
+            PushQuestion name="" branch="" message=all_message hotfix=all_hotfix force=all_force
+                on started
+                    set all_asking = false
+                    set all_message = ""
+                    emit started(id=id)
+                on closed: set all_asking = false
         Modal title="New repo" open=new_open
             on close: set new_open = false
             Column gap=3
+                Text "It is made on the Forge, and cloned to this machine." tone=mut
                 Field "Name" hint="ORG/NAME, or only a name for your own account"
                     TextInput value<=>n_repo placeholder="blood_code/blood_new" mono=true
                 Field "Description"
