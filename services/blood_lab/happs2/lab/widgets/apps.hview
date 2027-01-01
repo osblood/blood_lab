@@ -5,16 +5,21 @@ use blood_lab.services
 
 component Apps()
     event started(id: string)
-    state picked: [string] = []
+    bind picked: [string] = []
     state cleaning: bool = false
     state lines: [{app: string, lines: [string], problems: [string]}] = []
     state was_dry: bool = true
+    state cleaned: bool = false
+    state to_restart: string = ""
     query apps = blood_lab.apps.apps_list()
         refresh every 20s
     let rows = apps.?value.orValue([])
+    let found = lines.filter(l, l.lines.size() > 0 || l.problems.size() > 0)
+    let fine = lines.filter(l, l.lines.size() == 0 && l.problems.size() == 0)
     action clean(names: [string], dry: bool) = call blood_lab.apps.apps_clean(req={names=names, dry=dry})
         on ok
-            set lines = result.filter(l, l.lines.size() > 0 || l.problems.size() > 0)
+            set lines = result
+            set cleaned = true
             set was_dry = dry
             reload apps
             toast success (dry ? "Nothing is changed yet" : "Old programs are taken away")
@@ -35,20 +40,27 @@ component Apps()
         LoadError of=apps title="Could not load the apps" method="blood_lab.apps.apps_list" retry=true
             on retry: reload apps
         Row gap=2 align=center wrap=true
+            Button "Look again" size=sm disabled=apps.loading
+                on click: reload apps
             Button "What is old?" size=sm disabled=clean.running
                 on click: clean(names=picked, dry=true)
             Button "Take old programs away" size=sm tone=danger disabled=clean.running
                 on click: set cleaning = true
             Note (picked.size() == 0 ? "Of all apps. Pick some for only those." : "Of " + picked.join(", "))
-        if lines.size() > 0
-            Card title=(was_dry ? "This would go" : "This is gone")
-                for l in lines key l.app max 100
+        if cleaned
+            Card title=(was_dry ? "This would go: nothing is changed yet" : "This is gone")
+                slot actions
+                    Button "Close" size=sm
+                        on click: set cleaned = false
+                for l in found key l.app max 100
                     Column gap=1
                         Text l.app weight=bold
                         for t in l.lines key t max 50
                             Text t tone=mut
                         for t in l.problems key t max 50
                             Text t tone=danger
+                if fine.size() > 0
+                    Note (string(lines.size()) + " looked at. Nothing to take away of " + fine.map(l, l.app).join(", "))
         Table rows as a key=a.app search=true multi=true selection<=>picked
             Col "App" by=a.app
                 Text a.app mono=true
@@ -74,9 +86,16 @@ component Apps()
                         on click: download(names=[a.app])
                     if a.server != "" && a.missing.size() == 0
                         Button (a.state == "running" ? "Restart" : "Start") size=sm
-                            on click: turn(name=a.app, verb=(a.state == "running" ? "restart" : "start"))
+                            on click
+                                if a.state == "running": set to_restart = a.app
+                                if a.state != "running": turn(name=a.app, verb="start")
             empty
                 EmptyState "No apps" icon="layout_dashboard"
+        Confirm title=("Restart " + to_restart + "?") open=(to_restart != "") verb="Restart" effect="Who uses it now has to wait or gets an error."
+            on cancel: set to_restart = ""
+            on confirm
+                turn(name=to_restart, verb="restart")
+                set to_restart = ""
         Confirm title="Take old programs away?" open=cleaning verb="Take away" effect="Programs and services of an older name go out of hero_proc and ~/hero/bin. Ask first what is old, to see which."
             on cancel: set cleaning = false
             on confirm

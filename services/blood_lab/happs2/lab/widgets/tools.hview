@@ -5,9 +5,10 @@ use blood_lab.tools
 component Tools()
     state name: string = ""
     state asked: string = ""
+    state asking: bool = false
     query repos = blood_lab.repo.repo_list()
     query report = blood_lab.tools.tools_infocheck(dir=asked)
-        when asked != ""
+        when asking
     let names = repos.?value.orValue([]).map(r, r.name)
     let issues = report.?value.?issues.orValue([])
     Column gap=3 width="fill"
@@ -15,14 +16,20 @@ component Tools()
             Field "A checkout"
                 Select names value<=>name placeholder="Choose…" width="260px"
             Field "or a folder"
-                TextInput value<=>name placeholder="/home/me/hero/code/blood_lab" mono=true width="360px"
-                    on enter: set asked = name.trim()
-            Button "Check" tone=primary disabled=(name.trim() == "" || report.loading)
+                TextInput value<=>name placeholder="Empty: the folder hlab runs in" mono=true width="360px"
+                    on enter
+                        set asked = name.trim()
+                        set asking = true
+                        reload report
+            Button "Check" tone=primary disabled=report.loading
                 on click
                     set asked = name.trim()
+                    set asking = true
                     reload report
         LoadError of=report title="Could not check it" method="blood_lab.tools.tools_infocheck"
-        if asked != "" && report.?value.hasValue()
+        if asking && report.loading
+            Spinner label="Looking"
+        elif asking && report.?error.?message.orValue("") == "" && report.?value.hasValue()
             Card title=report.?value.?repo_dir.orValue("")
                 slot actions
                     Badge (report.?value.?ok.orValue(false) ? "in order" : string(issues.size()) + " problems") tone=(report.?value.?ok.orValue(false) ? "success" : "danger")
@@ -30,5 +37,5 @@ component Tools()
                     Note (report.?value.?kind.orValue("") + ", " + string(report.?value.?checks_passed.orValue(0)) + " checks are good")
                     for i in issues key i max 200
                         Text i tone=warn
-        elif asked == ""
+        elif not asking
             EmptyState "Its hero_repo.toml, README, tool chain and services/ are looked at" icon="terminal"

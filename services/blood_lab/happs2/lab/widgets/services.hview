@@ -61,7 +61,21 @@ component Services()
             StatCard label="Stopped" value=string(all.size() - running.size() - failed.size())
             StatCard label="Failed" value=string(failed.size()) tone=(failed.size() > 0 ? "danger" : "success")
             StatCard label="Kept at a commit" value=string(keeps.?value.orValue([]).size())
+        if log_of != ""
+            Card title=("Log of " + log_of)
+                slot actions
+                    Row gap=2 align=center
+                        Select ["50", "200", "1000", "5000"] labels=["50 lines", "200 lines", "1000 lines", "5000 lines"] value<=>lines width="130px"
+                        Button "Close" size=sm
+                            on click: set log_of = ""
+                LoadError of=log title="Could not read the log" method="blood_lab.services.service_logs"
+                LogView text=log.?value.orValue("") height=360
         Segmented options=["all", "running", "stopped", "failed"] labels=["All", "Running", "Stopped", "Failed"] value<=>show
+        Row gap=2 align=center
+            Button "Look again" size=sm disabled=(services.loading || keeps.loading)
+                on click
+                    reload services
+                    reload keeps
         Table shown as s key=s.name search=true
             Col "Name" by=s.name
                 Text s.name mono=true
@@ -101,15 +115,6 @@ component Services()
                             set k_open = true
             empty
                 EmptyState "No service in this list" icon="server"
-        if log_of != ""
-            Card title=("Log of " + log_of)
-                slot actions
-                    Row gap=2 align=center
-                        Select ["50", "200", "1000", "5000"] labels=["50 lines", "200 lines", "1000 lines", "5000 lines"] value<=>lines width="130px"
-                        Button "Close" size=sm
-                            on click: set log_of = ""
-                LoadError of=log title="Could not read the log" method="blood_lab.services.service_logs"
-                LogView text=log.?value.orValue("") height=360
         Card title="Kept at a commit"
             slot actions
                 Button "Keep a repo" size=sm

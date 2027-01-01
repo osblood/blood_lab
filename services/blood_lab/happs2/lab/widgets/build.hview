@@ -3,7 +3,7 @@ use blood_lab.build
 
 component Build()
     event started(id: string)
-    state picked: [string] = []
+    bind picked: [string] = []
     state other: string = ""
     state after: string = "restart"
     state fast: bool = false
@@ -47,6 +47,10 @@ component Build()
                     Switch label="Only say what would be done" value<=>dry
                 if repair != "0"
                     Alert "The agent changes the code of the checkout without asking. Nothing is committed." tone="warning"
+        Row gap=2 align=center
+            Button "Look again" size=sm disabled=targets.loading
+                on click: reload targets
+            Note "What you pick here is also picked on the tab Apps."
         Table targets.?value.orValue([]) as t key=t.app search=true multi=true selection<=>picked
             Col "App" by=t.app
                 Text t.app mono=true

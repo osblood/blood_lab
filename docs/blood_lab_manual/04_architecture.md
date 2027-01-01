@@ -13,7 +13,6 @@ The repository is organized into reusable Blood library packages (`packages/*`),
   - hlab_ui (standalone PoraUI window)
 - Navigator Apps
   - services/blood_lab/happs2/lab (hnav)
-  - services/blood_lab/happs/lab (Hero Navigator copy)
 - Core Packages
   - lab_core (paths, args, unix_rpc)
   - lab_build (apps, deployments, download, repair)

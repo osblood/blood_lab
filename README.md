@@ -69,7 +69,6 @@ Three screens on the same service, with the same ten tabs: Services, Deployments
 | :--- | :--- |
 | `hlab_ui`, a window of its own | `ui/` |
 | the happ in the Blood Navigator, `hnav` | `services/blood_lab/happs2/lab/` |
-| the happ in the Hero Navigator | `services/blood_lab/happs/lab/`, a copy: `make screens` makes it, `make check-screens` checks both |
 
 - **They need `hlab --start`.** The screens ask the running service, and never start it.
 - **What takes long is a task.** A build, install, update, download, reset, push or clone is started as a job of `hero_proc`, and the Tasks tab shows what it says. It goes on when the screen is closed, and when `hlab` itself is replaced.

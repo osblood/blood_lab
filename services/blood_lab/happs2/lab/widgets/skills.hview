@@ -31,7 +31,9 @@ component Skills()
         Row gap=2 align=center wrap=true
             Badge (checked.loading ? "checking" : issues.size() == 0 ? "all in order" : string(issues.size()) + " problems") tone=(checked.loading ? "neutral" : issues.size() == 0 ? "success" : "warning")
             Button "Check again" size=sm disabled=checked.loading
-                on click: reload checked
+                on click
+                    reload all
+                    reload checked
             Button "What would be installed?" size=sm disabled=sync.running
                 on click: sync(dry=true)
             Button "Install the skills" size=sm tone=primary disabled=sync.running

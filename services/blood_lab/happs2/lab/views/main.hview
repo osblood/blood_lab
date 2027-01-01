@@ -18,23 +18,44 @@ use blood_lab.tasks
 state tab: string = "services" route
 # The task whose output is shown.
 state task: string = "" route
+# Kept here, so that going to another tab does not lose them. Build and Apps work on the same picks.
+state picked: [string] = []
+state message: string = ""
 
 query proc = blood_lab.services.proc_status()
     refresh every 10s
 query tasks = blood_lab.tasks.task_list()
     refresh every 5s
 
+# hlab itself does not answer: what is known of hero_proc is then old.
+let silent = proc.?error.?message.orValue("")
 let alive = proc.?value.?alive.orValue(false)
 let busy = tasks.?value.orValue([]).filter(t, t.running)
 
-Column gap=3 padding=5 width="fill"
+Column gap=3 padding=5 width="fill" scroll=true
     PageHead "Blood Lab" sub="The Hero workstation tool: services, deployments, builds, repos, skills, secrets and checks of this Hero."
         if busy.size() > 0
             Button (busy.size() == 1 ? "1 task runs" : string(busy.size()) + " tasks run") size=sm icon="play"
                 on click
                     set task = busy.map(t, t.id).first().orValue("")
                     set tab = "tasks"
-        Badge (alive ? "hero_proc alive" : "hero_proc does not answer") tone=(alive ? "success" : "danger")
+        if silent != ""
+            Badge "hlab does not answer" tone="danger"
+        else
+            Badge (alive ? "hero_proc alive" : proc.?value.hasValue() ? "hero_proc does not answer" : "asking") tone=(alive ? "success" : proc.?value.hasValue() ? "danger" : "neutral")
+    if silent != ""
+        Card title="hlab does not answer"
+            slot actions
+                Button "Try again" size=sm busy=proc.loading
+                    on click
+                        reload proc
+                        reload tasks
+            Column gap=2
+                Text "What you see below can be old. Start hlab with this line in a terminal:" tone=mut
+                Row gap=2 align=center
+                    Text "hlab --start" mono=true
+                    CopyButton "hlab --start" size=sm
+                Note silent
     Tabs value<=>tab
         Tab "Services" value="services"
             Services
@@ -44,17 +65,17 @@ Column gap=3 padding=5 width="fill"
                     set task = id
                     set tab = "tasks"
         Tab "Build" value="build"
-            Build
+            Build picked<=>picked
                 on started
                     set task = id
                     set tab = "tasks"
         Tab "Apps" value="apps"
-            Apps
+            Apps picked<=>picked
                 on started
                     set task = id
                     set tab = "tasks"
         Tab "Repos" value="repos"
-            Repos
+            Repos message<=>message
                 on started
                     set task = id
                     set tab = "tasks"

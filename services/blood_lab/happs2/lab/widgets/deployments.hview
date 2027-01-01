@@ -2,6 +2,36 @@
 use blood_lab.deployments
 use blood_lab.services
 
+# What is in one set, with the state of each. One for each set, so that the answer about another never stands under its name.
+component Members(name: string, members: [string])
+    query members_state = blood_lab.deployments.deployment_status(name=name)
+    let state_of = members_state.?value.orValue([])
+    let bad = state_of.filter(m, !m.ok)
+    Card title=("What is in " + name)
+        slot actions
+            Row gap=2 align=center
+                if members_state.loading
+                    Spinner label="Asking each one"
+                elif members_state.?value.hasValue()
+                    Badge (bad.size() == 0 ? "all well" : string(bad.size()) + " not well") tone=(bad.size() == 0 ? "success" : "warning")
+                Button "Ask again" size=sm disabled=members_state.loading
+                    on click: reload members_state
+        LoadError of=members_state title="Could not ask how they are" method="blood_lab.deployments.deployment_status"
+        if members_state.?value.hasValue()
+            Table state_of as m key=m.name
+                Col "Name" by=m.name
+                    Text m.name mono=true
+                Col "Kind" by=m.kind filter=true
+                    Text m.kind
+                Col "State" by=m.ok
+                    Badge (m.ok ? "well" : m.installed ? "not well" : "not here") tone=(m.ok ? "success" : m.installed ? "danger" : "warning")
+                Col "What it says" by=m.detail
+                    Text m.detail tone=mut
+                empty
+                    EmptyState "Nothing is in it"
+        else
+            Text members.join(", ") mono=true
+
 component Deployments()
     event started(id: string)
     state name: string = "workstation"
@@ -12,15 +42,11 @@ component Deployments()
     state dry: bool = false
     state resetting: bool = false
     query sets = blood_lab.deployments.deployment_list()
-    query members = blood_lab.deployments.deployment_status(name=name)
-        when name != ""
     let all = sets.?value.orValue([])
     let chosen = all.filter(d, d.name == name)
     let typed = extra.split(",").map(w, w.trim()).filter(w, w != "")
     let names = typed.size() > 0 ? typed : [name]
     let what = names.join(", ")
-    let state_of = members.?value.orValue([])
-    let bad = state_of.filter(m, !m.ok)
     action install(names: [string]) = call blood_lab.deployments.install_start(req={names=names, pull=pull, no_start=no_start, dry_run=dry})
         on ok: emit started(id=result)
         on err: toast danger err.message
@@ -40,30 +66,14 @@ component Deployments()
     Column gap=3 width="fill"
         LoadError of=sets title="Could not load the deployments" method="blood_lab.deployments.deployment_list" retry=true
             on retry: reload sets
-        Segmented options=all.map(d, d.name) labels=all.map(d, d.name + (d.usual ? " (usual)" : "")) value<=>name
+        Row gap=2 align=center wrap=true
+            Segmented options=all.map(d, d.name) labels=all.map(d, d.name + (d.usual ? " (usual)" : "")) value<=>name
+            Button "Look again" size=sm disabled=sets.loading
+                on click: reload sets
         for d in chosen key d.name
-            Text (d.about + (d.extends == "" ? "" : ". It also has all of " + d.extends)) tone=mut
-        Card title=("What is in " + name)
-            slot actions
-                Row gap=2 align=center
-                    if members.loading
-                        Spinner label="Asking each one"
-                    elif members.?value.hasValue()
-                        Badge (bad.size() == 0 ? "all well" : string(bad.size()) + " not well") tone=(bad.size() == 0 ? "success" : "warning")
-                    Button "Ask again" size=sm disabled=members.loading
-                        on click: reload members
-            LoadError of=members title="Could not ask how they are" method="blood_lab.deployments.deployment_status"
-            Table state_of as m key=m.name
-                Col "Name" by=m.name
-                    Text m.name mono=true
-                Col "Kind" by=m.kind filter=true
-                    Text m.kind
-                Col "State" by=m.ok
-                    Badge (m.ok ? "well" : m.installed ? "not well" : "not here") tone=(m.ok ? "success" : m.installed ? "danger" : "warning")
-                Col "What it says" by=m.detail
-                    Text m.detail tone=mut
-                empty
-                    EmptyState (members.loading ? "Asking each one" : "Choose a deployment")
+            Column gap=3 width="fill"
+                Text (d.about + (d.extends == "" ? "" : ". It also has all of " + d.extends)) tone=mut
+                Members name=d.name members=d.members
         Card title=("Do something with " + what)
             Column gap=3
                 Field "Only these" hint="Apps or deployments, with a comma between. Empty: the one chosen above"

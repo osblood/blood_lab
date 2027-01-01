@@ -25,17 +25,12 @@ install-ui: ui ## Build and install hlab_ui into $(BIN)
 	@mkdir -p $(BIN) && cp target/hlab_ui $(BIN)/hlab_ui.new && mv -f $(BIN)/hlab_ui.new $(BIN)/hlab_ui
 
 ##@ Screens
-.PHONY: screens check-screens
-screens: ## happs (for the Hero Navigator) is a copy of happs2 (for hnav): change it there, then this
-	@rsync -a --delete services/blood_lab/happs2/ services/blood_lab/happs/
-
-# hero_app reads the older app.toml, so it gets one beside a copy in target/. It asks the running hlab for its contract.
-check-screens: ## Check the screens with both navigators, and that happs is the copy
-	@diff -r services/blood_lab/happs2 services/blood_lab/happs
+.PHONY: check-screens test-screens
+check-screens: ## Check the screens for hnav
 	@$(BIN)/hnav --check services/blood_lab/happs2/lab
-	@rm -rf target/happ_check && mkdir -p target/happ_check && cp -r services/blood_lab/happs/lab target/happ_check/lab
-	@printf 'id = "hero.blood_lab"\nname = "lab"\nversion = 1\nentry = "views/main.hview"\n[needs]\nservices = ["blood_lab"]\nrpc = ["blood_lab.*.*"]\nmutating = true\n' > target/happ_check/lab/app.toml
-	@$(BIN)/hero_app check target/happ_check/lab
+
+test-screens: ## Use the screens, off the screen of the user, on the hlab that runs here
+	@python3 integration_test/screen_test.py
 
 ##@ Documentation
 .PHONY: docs-check docs-build

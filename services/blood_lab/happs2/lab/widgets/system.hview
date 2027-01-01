@@ -15,8 +15,9 @@ component System()
         when find.trim() != ""
         debounce 300ms
     query repos = blood_lab.repo.repo_list()
-    let place = target.?value.orValue("")
-    let agent_line = "hlab agent " + agent + (repo == "" ? "" : " --repo " + repo)
+    # The last answer stays when there is no question any more.
+    let place = find.trim() == "" || target.loading || target.?error.?message.orValue("") != "" ? "" : target.?value.orValue("")
+    let agent_line = "hlab agent " + agent + (repo.trim() == "" ? "" : " --repo " + repo.trim())
     action init(dry: bool) = call blood_lab.system.init_start(dry_run=dry)
         on ok: emit started(id=result)
         on err: toast danger err.message
@@ -26,6 +27,17 @@ component System()
             StatCard label="hlab" value=info.?value.?version.orValue("")
             StatCard label="Commit" value=(info.?value.?commit.orValue("") == "" ? "not all committed" : info.?value.?commit.orValue("").substring(0, 12))
             StatCard label="Blood" value=info.?value.?blood.orValue("")
+        Row gap=2 align=center wrap=true
+            Button "Look again" size=sm disabled=(info.loading || paths.loading)
+                on click
+                    reload info
+                    reload paths
+                    reload lines
+                    reload repos
+            if info.?value.?commit.orValue("") != ""
+                Note "The whole commit"
+                Text info.?value.?commit.orValue("") mono=true size=12.5
+                CopyButton info.?value.?commit.orValue("") size=sm
         Card title="Set up this machine"
             slot actions
                 Row gap=2
@@ -48,7 +60,7 @@ component System()
                 if place != ""
                     Text place mono=true
                     CopyButton place size=sm
-                elif find.trim() != "" && target.?value.hasValue()
+                elif find.trim() != "" && !target.loading
                     Note "None has that name"
         Card title="An agent in your terminal"
             Column gap=2
@@ -56,5 +68,6 @@ component System()
                 Row gap=2 align=end wrap=true
                     Segmented options=["--claude", "--kimi", "--agy"] labels=["Claude", "Kimi", "AGY"] value<=>agent
                     Select ([""] + repos.?value.orValue([]).map(r, r.name)) labels=(["In the folder you are in"] + repos.?value.orValue([]).map(r, r.name)) value<=>repo width="260px"
+                    TextInput value<=>repo placeholder="or type a part of its name" mono=true width="220px"
                     Text agent_line mono=true
                     CopyButton agent_line size=sm

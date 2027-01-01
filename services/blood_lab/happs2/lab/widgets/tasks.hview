@@ -40,6 +40,8 @@ component Tasks()
                 Column gap=2
                     if t.error != ""
                         Alert t.error tone="danger"
+                    if not t.running
+                        Note ("Exit code " + string(t.exit_code))
                     LoadError of=log title="Could not read what it says" method="blood_lab.tasks.task_log"
                     LogView text=log.?value.orValue("") height=380 empty=(t.running ? "It said nothing yet" : "It said nothing")
         Table rows as t key=t.id selected=task search=true
@@ -54,6 +56,9 @@ component Tasks()
             Col "Took" by=(t.finished > 0 ? int(t.finished) - int(t.started) : 0)
                 if t.finished > 0
                     Duration (int(t.finished) - int(t.started))
+            Col "Exit code" by=t.exit_code align=right
+                if not t.running
+                    Text string(t.exit_code)
             Col "" width="90px"
                 Button "Show" size=sm
                     on click: set task = t.id
