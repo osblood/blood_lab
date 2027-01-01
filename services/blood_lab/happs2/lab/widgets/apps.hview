@@ -6,10 +6,10 @@ use blood_lab.services
 component Apps()
     event started(id: string)
     bind picked: [string] = []
+    # What the last look or clean said, until it is closed: "" none, "dry" or "done".
+    bind lines: [{app: string, lines: [string], problems: [string]}] = []
+    bind cleaned: string = ""
     state cleaning: bool = false
-    state lines: [{app: string, lines: [string], problems: [string]}] = []
-    state was_dry: bool = true
-    state cleaned: bool = false
     # What is asked: the verb, and the app.
     state verb: string = ""
     state app: string = ""
@@ -18,23 +18,27 @@ component Apps()
     let rows = apps.?value.orValue([])
     let found = lines.filter(l, l.lines.size() > 0 || l.problems.size() > 0)
     let fine = lines.filter(l, l.lines.size() == 0 && l.problems.size() == 0)
+    # A line can also say that something stays.
+    let goes = lines.filter(l, l.lines.exists(t, !t.contains("its old names stay")))
+    let some_stay = lines.exists(l, l.problems.size() > 0 || l.lines.exists(t, t.contains("its old names stay")))
+    let title = goes.size() > 0 ? (cleaned == "dry" ? "This would go: nothing is changed yet" : some_stay ? "Some of it is gone, not all" : "This is gone") : some_stay ? (cleaned == "dry" ? "There is something old, but it cannot go now" : "Nothing is gone") : "There is nothing old"
     let about = {"Restart": "Who uses it now has to wait or gets an error.", "Install": "Its repo is cloned when it is not here, built on this machine, and installed. Its service is started.", "Update": "It is built on this machine when it has something new, and installed. Its service is restarted when it runs.", "Download": "The programs of its last commit come from the build master and replace those that are here. Its service is started or restarted."}
     # What is old is looked up first, so that the question can say it.
     action look_old(names: [string]) = call blood_lab.apps.apps_clean(req={names=names, dry=true})
         on ok
             set lines = result
-            set cleaned = true
-            set was_dry = true
-            if result.exists(l, l.lines.size() > 0): set cleaning = true
-            if not result.exists(l, l.lines.size() > 0): toast success "There is nothing old"
+            set cleaned = "dry"
+            if goes.size() > 0: set cleaning = true
+            if goes.size() == 0 && some_stay: toast warning title
+            if goes.size() == 0 && not some_stay: toast success title
         on err: toast danger err.message
     action clean(names: [string], dry: bool) = call blood_lab.apps.apps_clean(req={names=names, dry=dry})
         on ok
             set lines = result
-            set cleaned = true
-            set was_dry = dry
+            set cleaned = (dry ? "dry" : "done")
             reload apps
-            toast success (dry ? "Nothing is changed yet" : "Old programs are taken away")
+            if some_stay: toast warning title
+            if not some_stay: toast success title
         on err: toast danger err.message
     action install(names: [string]) = call blood_lab.deployments.install_start(req={names=names, pull=false, no_start=false, dry_run=false})
         on ok: emit started(id=result)
@@ -59,11 +63,11 @@ component Apps()
             Button "Take old programs away" size=sm tone=danger disabled=(clean.running || look_old.running)
                 on click: look_old(names=picked)
             Note (picked.size() == 0 ? "Of all apps. Pick some for only those." : "Of " + picked.join(", "))
-        if cleaned
-            Card title=(was_dry ? "This would go: nothing is changed yet" : "This is gone")
+        if cleaned != ""
+            Card title=title
                 slot actions
                     Button "Close" size=sm
-                        on click: set cleaned = false
+                        on click: set cleaned = ""
                 for l in found key l.app max 100
                     Column gap=1
                         Text l.app weight=bold
@@ -79,7 +83,7 @@ component Apps()
             Col "Repo" by=a.repo
                 Text a.repo
             Col "State" by=a.state filter=true
-                Badge (a.server == "" ? "no service" : a.state == "" ? "not known" : a.state) tone=(a.state == "running" ? "success" : "neutral")
+                Badge (a.server == "" ? "no service" : a.state == "" ? "not known" : a.state) tone=(a.state == "running" ? "success" : a.state == "failed" ? "danger" : "neutral")
             Col "Installed" by=a.installed.join(" ")
                 Text a.installed.join(" ") mono=true
             Col "Missing" by=a.missing.join(" ")
@@ -118,7 +122,7 @@ component Apps()
                 if verb == "Update": update(names=[app])
                 if verb == "Download": download(names=[app])
                 set verb = ""
-        Confirm title="Take old programs away?" open=cleaning verb="Take away" effect="This is done in hero_proc and ~/hero/bin:" details=found.filter(l, l.lines.size() > 0).map(l, [l.app, l.lines.join("\n")])
+        Confirm title="Take old programs away?" open=cleaning verb="Take away" effect="This is done in hero_proc and ~/hero/bin:" details=goes.map(l, [l.app, l.lines.join("\n")])
             on cancel: set cleaning = false
             on confirm
                 set cleaning = false

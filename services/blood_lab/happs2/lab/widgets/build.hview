@@ -18,9 +18,9 @@ component Build()
     let typed = other.split(",").map(w, w.trim()).filter(w, w != "")
     let names = picked + typed
     let what = names.size() == 0 ? "all apps" : names.join(", ")
-    # Alone it builds in target/ and changes nothing else.
-    let asks = !dry && (names.size() == 0 || (!check_only && (after != "nothing" || repair != "0")))
-    let then = check_only ? "Types, lint and tests are looked at, nothing is built." : after == "nothing" ? "The programs stay in target/." : after == "install" ? "The programs are installed over those that are here. No service is restarted." : after == "start" ? "The programs are installed over those that are here, and services that do not run are started." : "The programs are installed over those that are here, and their services are restarted: who uses them has to wait or gets an error."
+    # Alone it builds in target/ and changes nothing else. An agent that repairs also does so after a check.
+    let asks = !dry && (names.size() == 0 || repair != "0" || (!check_only && after != "nothing"))
+    let then = check_only ? "Types, lint and tests are looked at, nothing is built." : after == "nothing" ? "The programs stay in target/." : after == "install" ? "The programs are installed over those that are here. No service is restarted." : after == "start" ? "The programs are installed over those that are here, and services that do not run are started." : "The programs are installed over those that are here, and their services are " + (fast ? "restarted by force: each is killed, and loses what it was doing. Who" : "restarted: who") + " uses them has to wait or gets an error."
     action build(names: [string]) = call blood_lab.build.build_start(req={names=names, install=(after == "install"), start=(after == "start"), restart=(after == "restart"), fast=fast, pull=pull, run_tests=run_tests, release=release, check_only=check_only, repair=int(repair), dry_run=dry})
         on ok: emit started(id=result)
         on err: toast danger err.message
@@ -29,7 +29,7 @@ component Build()
             on retry: reload targets
         Card title=("Build " + what)
             slot actions
-                Button (check_only ? "Check" : dry ? "Say what would be done" : "Build") tone=primary disabled=build.running
+                Button (dry ? (check_only ? "Say what would be checked" : "Say what would be done") : check_only ? "Check" : "Build") tone=primary disabled=build.running
                     on click
                         if asks: set asking = true
                         if not asks: build(names=names)

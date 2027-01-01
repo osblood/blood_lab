@@ -33,6 +33,14 @@ def make_repo():
     open(f"{REPO}/two.txt", "w").write("two\n")
 
 
+def leave_merge_open():
+    """The Forge and the checkout change the same line, and the merge stops halfway."""
+    git("checkout", "-q", "-b", "other"); open(f"{REPO}/one.txt", "w").write("theirs\n"); git("commit", "-qam", "theirs")
+    git("checkout", "-q", "development"); open(f"{REPO}/one.txt", "w").write("ours\n"); git("commit", "-qam", "ours")
+    subprocess.run(["git", "-C", REPO, "merge", "other"], capture_output=True)
+    assert git("ls-files", "--unmerged")
+
+
 def clean():
     for d in (REPO, FORGE): shutil.rmtree(d, ignore_errors=True)
     subprocess.run([HLAB, "secrets", "delete", SECRET], capture_output=True)
@@ -61,7 +69,11 @@ class Screen:
 
     def press(self, label, kind=r"\w+"):
         """A click does not reach what is out of view, so the page goes down until it is in view."""
-        m = self.wait(kind, label)
+        m, was = self.wait(kind, label), ""
+        # A question that just got its text still moves.
+        while m[0] != was:
+            time.sleep(0.3)
+            was, m = m[0], self.wait(kind, label)
         for _ in range(12):
             y = int(re.search(r"at -?\d+,(-?\d+) size", m[0])[1])
             if 40 < y < 760: break
@@ -81,10 +93,12 @@ class Screen:
         self.ui("ui_type", text=text)
         time.sleep(0.4)
 
+    def sees(self, text): return re.search(rf'^w\w+\s.*{re.escape(text)}', self.ui("ui_elements", find=text), re.M)
+
     def says(self, text, seconds=30):
         """Somewhere on the page, also within a longer text."""
         end = time.time() + seconds
-        while not re.search(rf'^w\w+\s.*{re.escape(text)}', self.ui("ui_elements", find=text), re.M):
+        while not self.sees(text):
             if time.time() > end:
                 self.picture("failed")
                 raise AssertionError(f"nothing says {text!r}")
@@ -111,6 +125,8 @@ def use(s):
     s.tab("System")
     s.press("Kimi", "text")
     s.wait("text", "hlab agent --kimi")
+    s.type("Part of its name", "test_lab_no_such_repo")
+    s.says("None has that name")
     s.picture("system")
     print("ok: System: the agent line")
 
@@ -136,6 +152,7 @@ def use(s):
             assert seen <= {name}, f"{name} shows {seen}"
             if seen: break
             time.sleep(0.2)
+        if not seen: s.picture("failed")
         assert seen, f"the Forge says nothing of {name}"
         s.picture(name)
         s.press("Close", "button")
@@ -155,18 +172,72 @@ def use(s):
     s.says("three.txt")
     s.picture("push_changed")
     assert git("rev-parse", "development", at=FORGE) == there and "two.txt" in git("status", "--porcelain"), "it was pushed all the same"
+    # The Forge says no: the message stays for the next time.
+    hook = f"{FORGE}/hooks/pre-receive"
+    open(hook, "w").write("#!/bin/sh\nexit 1\n"); os.chmod(hook, 0o755)
     s.press("Push", "button")
     s.wait(r"\w+", "Forget what is done")
-    for _ in range(60):
-        if git("rev-parse", "development", at=FORGE) != there: break
-        time.sleep(0.2)
+    s.says("Exit code 1")
+    time.sleep(7)
+    s.tab("Repos")
+    s.says("only a test")
+    s.picture("push_failed")
+    os.remove(hook)
+    s.press("Commit and push", "button")
+    s.says("would push: 0 changed file(s), 1 commit(s)")
+    s.press("Push", "button")
+    s.wait(r"\w+", "Forget what is done")
+    s.says("Exit code 0")
     assert git("log", "-1", "--format=%s", "development", at=FORGE) == "only a test"
+    time.sleep(7)
+    s.tab("Repos")
+    s.wait("button", "Commit and push")
+    assert not s.sees("only a test"), "the message is still there after the push"
+    print("ok: Repos: the message stays when a push fails, and goes when it went well")
+
+    s.type("development", "test_branch")
+    s.tab("System"); s.tab("Repos")
+    s.says("test_branch")
+    print("ok: Repos: a typed branch is there after another tab")
+
+    leave_merge_open()
+    s.press("Look again", "button")
+    s.press("", "text field")
+    s.ui("ui_type", text="only a test")
+    s.press("Commit and push", "button")
+    s.says("A merge was left open here")
+    s.wait("button", "Let the agent solve it")
+    s.picture("merge_question")
+    # It is new, so hlab says no: no agent is started.
+    head = git("rev-parse", "HEAD")
+    s.press("Let the agent solve it", "button")
+    s.wait(r"\w+", "Forget what is done")
+    s.says("Nothing is changed")
+    assert git("ls-files", "--unmerged") and git("rev-parse", "HEAD") == head
+    print("ok: Repos: a merge that was left open can go to the agent, and a new one is left alone")
+
+    # Only with an address on our Forge it is one of all. A dry run stops at the merge, before it asks that address.
+    forge = git("remote", "get-url", "origin", at=os.path.expanduser("~/hero/code/blood_lab"))
+    git("remote", "set-url", "origin", forge.rsplit("/", 1)[0] + "/test_lab_screens.git")
+    s.tab("Repos")
+    s.press("Push all", "button")
+    s.press("", "text field")
+    s.ui("ui_type", text="only a test")
+    s.press("Push all…", "button")
+    s.says("In these a merge was left open, with conflicts: test_lab_screens", 180)
+    s.picture("push_all_question")
+    time.sleep(1)
+    s.cancel()
+    git("remote", "set-url", "origin", FORGE)
+    print("ok: Repos: Push all says what happens to a merge that was left open")
     print("ok: Repos: a push asks with what goes along, and stops when that changed")
     print("ok: Repos: what the Forge knows belongs to the repo that is open")
 
     s.tab("Apps")
     s.press("What is old?", "button")
-    s.wait("text", "This would go: nothing is changed yet")
+    s.says("looked at")
+    s.tab("System"); s.tab("Apps")
+    s.says("looked at")
     s.picture("apps")
     print("ok: Apps: the dry run stays, with what was looked at")
 
@@ -213,7 +284,28 @@ def use(s):
     s.press("Check", "button")
     s.says("checks are good")
     s.picture("tools")
-    print("ok: Tools: without a folder too")
+    s.tab("System"); s.tab("Tools")
+    s.says("checks are good")
+    print("ok: Tools: without a folder too, and it is there after another tab")
+
+    s.tab("Skills")
+    s.press("Text", "text")
+    s.type("What to find", "test_lab_no_such_skill")
+    s.says("No skill found")
+    s.picture("skills")
+    print("ok: Skills: a search without an answer")
+
+    s.tab("Build")
+    s.press("Only say what would be done")
+    s.press("Restart by force")
+    s.press("Build", "button")
+    s.says("restarted by force")
+    s.picture("build_force")
+    s.cancel()
+    s.press("Only check, build nothing")
+    s.press("Only say what would be done")
+    s.wait("button", "Say what would be checked")
+    print("ok: Build: a restart by force is named, and the button says what it does")
 
 
 if __name__ == "__main__":

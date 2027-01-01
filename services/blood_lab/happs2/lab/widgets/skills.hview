@@ -18,7 +18,10 @@ component Skills()
     query body = blood_lab.skills.skill_show(name=open)
         when open != ""
     let idle = how == "all" || text.trim() == ""
-    let rows = idle ? all.?value.orValue([]) : how == "text" ? found.?value.orValue([]) : tagged.?value.orValue([])
+    let rows = idle ? all.?value.orValue([]) : how == "text" ? found.?fresh.orValue([]) : tagged.?fresh.orValue([])
+    let known = idle ? all.?value.hasValue() : how == "text" ? found.?fresh.hasValue() : tagged.?fresh.hasValue()
+    let failed = (idle ? all.?error : how == "text" ? found.?error : tagged.?error).?message.orValue("") != ""
+    let unchecked = checked.?error.?message.orValue("") != ""
     let one = all.?value.orValue([]).filter(s, s.name == open)
     let issues = checked.?value.?issues.orValue([])
     action sync(dry: bool) = call blood_lab.skills.skills_sync(dry_run=dry)
@@ -30,7 +33,7 @@ component Skills()
         on err: toast danger err.message
     Column gap=3 width="fill"
         Row gap=2 align=center wrap=true
-            Badge (checked.loading ? "checking" : issues.size() == 0 ? "all in order" : string(issues.size()) + " problems") tone=(checked.loading ? "neutral" : issues.size() == 0 ? "success" : "warning")
+            Badge (checked.loading ? "checking" : unchecked ? "not checked" : !checked.?value.hasValue() ? "checking" : issues.size() == 0 ? "all in order" : string(issues.size()) + " problems") tone=(checked.loading ? "neutral" : unchecked ? "danger" : !checked.?value.hasValue() ? "neutral" : issues.size() == 0 ? "success" : "warning")
             Button "Check again" size=sm disabled=checked.loading
                 on click
                     reload all
@@ -42,6 +45,8 @@ component Skills()
             Note plan
         LoadError of=all title="Could not load the skills" method="blood_lab.skills.skills_list" retry=true
             on retry: reload all
+        LoadError of=checked title="Could not check the skills" method="blood_lab.skills.skills_validate" retry=true
+            on retry: reload checked
         if issues.size() > 0
             Card title="Problems"
                 for i in issues key i max 200
@@ -65,6 +70,12 @@ component Skills()
                 Segmented options=["all", "text", "tag", "tech", "purpose"] labels=["Everything", "Text", "Tag", "Technology", "Purpose"] value<=>how
             if how != "all"
                 TextInput value<=>text placeholder="What to find" find=true
+        if how == "text"
+            LoadError of=found title="Could not search" method="blood_lab.skills.skills_find" retry=true
+                on retry: reload found
+        elif how != "all"
+            LoadError of=tagged title="Could not search" method="blood_lab.skills.skills_search" retry=true
+                on retry: reload tagged
         Table rows as s key=s.name search=idle selected=open
             on select: set open = key
             Col "Name" by=s.name
@@ -79,7 +90,7 @@ component Skills()
                 Button "Read" size=sm
                     on click: set open = s.name
             empty
-                EmptyState "No skill found" icon="sparkles"
+                EmptyState (failed ? "Not known: it could not be read" : known ? "No skill found" : "Looking") icon="sparkles"
         Confirm title="Install the skills?" open=asking verb="Install" tone="primary" effect="Those of hero_skills and blood_skills are written for Claude and AGY, over what is there. Installed ones that are no longer in these repos are removed. What would be installed? says how many."
             on cancel: set asking = false
             on confirm

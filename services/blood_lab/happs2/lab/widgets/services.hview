@@ -3,7 +3,7 @@ use blood_lab.services
 
 component Services()
     state show: string = "all" keep
-    state log_of: string = ""
+    state log_of: string = "" keep
     state lines: string = "200" keep
     state ask: string = ""
     state ask_verb: string = ""

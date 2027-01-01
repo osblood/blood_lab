@@ -17,7 +17,7 @@ component System()
         debounce 300ms
     query repos = blood_lab.repo.repo_list()
     # The last answer stays when there is no question any more.
-    let place = find.trim() == "" || target.loading || target.?error.?message.orValue("") != "" ? "" : target.?value.orValue("")
+    let place = find.trim() == "" || target.loading || target.?error.?message.orValue("") != "" ? "" : target.?fresh.orValue("")
     let agent_line = "hlab agent " + agent + (repo.trim() == "" ? "" : " --repo " + repo.trim())
     action init(dry: bool) = call blood_lab.system.init_start(dry_run=dry)
         on ok: emit started(id=result)
@@ -61,8 +61,11 @@ component System()
                 if place != ""
                     Text place mono=true
                     CopyButton place size=sm
-                elif find.trim() != "" && !target.loading
+                elif find.trim() != "" && !target.loading && target.?error.?message.orValue("") == "" && target.?fresh.hasValue()
                     Note "None has that name"
+            if find.trim() != ""
+                LoadError of=target title="Could not look for it" method="blood_lab.system.cd_target" retry=true
+                    on retry: reload target
         Card title="An agent in your terminal"
             Column gap=2
                 Text "It needs a terminal of its own. Copy this line to one. Without a repo it shows the numbered models, and --model NUMBER starts one." tone=mut

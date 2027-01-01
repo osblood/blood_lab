@@ -4,8 +4,8 @@ use blood_lab.tools
 
 component Tools()
     state name: string = "" keep
-    state asked: string = ""
-    state asking: bool = false
+    state asked: string = "" keep
+    state asking: bool = false keep
     query repos = blood_lab.repo.repo_list()
     query report = blood_lab.tools.tools_infocheck(dir=asked)
         when asking

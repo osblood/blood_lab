@@ -28,6 +28,17 @@ state build_dry: bool = true
 # These two stay when another tab is chosen, but never come back on by themselves the next time.
 state fast: bool = false
 state repair: string = "0"
+# What the last clean of Apps said, and the address to clone.
+state clean_lines: [{app: string, lines: [string], problems: [string]}] = []
+state cleaned: string = ""
+state clone_url: string = ""
+# A push that runs, with its message: that goes only when the push went well.
+state sent: string = "" keep
+state sent_message: string = "" keep
+state sent_all: string = ""
+state sent_all_message: string = ""
+# One more: all parts of the page ask anew.
+state round: int = 0
 
 query proc = blood_lab.services.proc_status()
     refresh every 10s
@@ -37,7 +48,16 @@ query tasks = blood_lab.tasks.task_list()
 # hlab itself does not answer: what is known of hero_proc is then old.
 let silent = proc.?error.?message.orValue("")
 let alive = proc.?value.?alive.orValue(false)
+let ended = tasks.?value.orValue([]).filter(t, !t.running)
 let busy = tasks.?value.orValue([]).filter(t, t.running)
+
+every 1s
+    if sent != "" && ended.exists(t, t.id == sent)
+        if message == sent_message && ended.exists(t, t.id == sent && t.state == "succeeded"): set message = ""
+        set sent = ""
+    if sent_all != "" && ended.exists(t, t.id == sent_all)
+        if all_message == sent_all_message && ended.exists(t, t.id == sent_all && t.state == "succeeded"): set all_message = ""
+        set sent_all = ""
 
 Column gap=3 padding=5 width="fill" scroll=true
     PageHead "Blood Lab" sub="The Hero workstation tool: services, deployments, builds, repos, skills, secrets and checks of this Hero."
@@ -57,45 +77,52 @@ Column gap=3 padding=5 width="fill" scroll=true
                     on click
                         reload proc
                         reload tasks
+                        set round = round + 1
             Column gap=2
                 Text "What you see below can be old. Start hlab with this line in a terminal:" tone=mut
                 Row gap=2 align=center
                     Text "hlab --start" mono=true
                     CopyButton "hlab --start" size=sm
                 Note silent
-    Tabs value<=>tab
-        Tab "Services" value="services"
-            Services
-        Tab "Deployments" value="deployments"
-            Deployments dry<=>deploy_dry
-                on started
-                    set task = id
-                    set tab = "tasks"
-        Tab "Build" value="build"
-            Build picked<=>picked dry<=>build_dry fast<=>fast repair<=>repair
-                on started
-                    set task = id
-                    set tab = "tasks"
-        Tab "Apps" value="apps"
-            Apps picked<=>picked
-                on started
-                    set task = id
-                    set tab = "tasks"
-        Tab "Repos" value="repos"
-            Repos message<=>message all_message<=>all_message
-                on started
-                    set task = id
-                    set tab = "tasks"
-        Tab "Skills" value="skills"
-            Skills
-        Tab "Secrets" value="secrets"
-            Secrets
-        Tab "Tools" value="tools"
-            Tools
-        Tab "System" value="system"
-            System
-                on started
-                    set task = id
-                    set tab = "tasks"
-        Tab "Tasks" value="tasks"
-            Tasks task<=>task
+    for n in [round] key n
+        Tabs value<=>tab
+            Tab "Services" value="services"
+                Services
+            Tab "Deployments" value="deployments"
+                Deployments dry<=>deploy_dry
+                    on started
+                        set task = id
+                        set tab = "tasks"
+            Tab "Build" value="build"
+                Build picked<=>picked dry<=>build_dry fast<=>fast repair<=>repair
+                    on started
+                        set task = id
+                        set tab = "tasks"
+            Tab "Apps" value="apps"
+                Apps picked<=>picked lines<=>clean_lines cleaned<=>cleaned
+                    on started
+                        set task = id
+                        set tab = "tasks"
+            Tab "Repos" value="repos"
+                Repos message<=>message all_message<=>all_message clone_url<=>clone_url
+                    on pushed
+                        if all: set sent_all_message = all_message
+                        if all: set sent_all = id
+                        if not all: set sent_message = message
+                        if not all: set sent = id
+                    on started
+                        set task = id
+                        set tab = "tasks"
+            Tab "Skills" value="skills"
+                Skills
+            Tab "Secrets" value="secrets"
+                Secrets
+            Tab "Tools" value="tools"
+                Tools
+            Tab "System" value="system"
+                System
+                    on started
+                        set task = id
+                        set tab = "tasks"
+            Tab "Tasks" value="tasks"
+                Tasks task<=>task

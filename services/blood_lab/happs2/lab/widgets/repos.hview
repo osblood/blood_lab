@@ -2,8 +2,33 @@
 use blood_lab.repo
 use blood_lab.tasks
 
+# A dry run that goes on. Each has its own, made anew for each task, so that what it tells is always of that task.
+component DryRun(id: string, label: string)
+    event answered(id: string, text: string, state: string)
+    event trouble(text: string)
+    state told: bool = false
+    state told_trouble: string = ""
+    query look = blood_lab.tasks.task_get(id=id)
+        refresh every 1s
+    let done = look.?value.?id.orValue("") == id && !look.?value.?running.orValue(true)
+    # hero_proc writes the last line before it says that the task is done, so this is all of it.
+    query said = blood_lab.tasks.task_log(req={id=id, lines=5000})
+        when done
+        refresh every 2s
+    let why = look.?error.?message.orValue("") != "" ? "hlab does not say how far it is: " + look.?error.?message.orValue("") : said.?error.?message.orValue("") != "" ? "What it said cannot be read: " + said.?error.?message.orValue("") : ""
+    every 300ms
+        if why != told_trouble
+            set told_trouble = why
+            emit trouble(text=why)
+        if done && why == "" && said.?value.hasValue() && !told
+            set told = true
+            emit answered(id=id, text=said.?value.orValue(""), state=look.?value.?state.orValue(""))
+    if why == "" && !told
+        Spinner label=((look.?value.?state.orValue("") == "pending" ? "It waits for its turn. " : "") + label)
+
 # The question before a push. It first lets hlab say what would be pushed, on the branch that the person saw. For one repo it asks
 # that once more before the push, and stops when the answer is another one. `name` empty: all checkouts.
+# A merge that was left open is no end for hlab: a real push lets an agent solve it when nobody touched it for 10 minutes.
 component PushQuestion(name: string, branch: string, message: string, hotfix: bool, force: bool)
     event started(id: string)
     event closed()
@@ -13,24 +38,29 @@ component PushQuestion(name: string, branch: string, message: string, hotfix: bo
     state failed: string = ""
     state changed: bool = false
     state sent: bool = false
+    # The last answer, and the task that gave it: an answer to the first question is never taken for one to the second.
+    state told: string = ""
+    state told_text: string = ""
+    state told_state: string = ""
+    state trouble: string = ""
     let id = second != "" ? second : first
-    query look = blood_lab.tasks.task_get(id=id)
-        when id != ""
-        refresh every 1s
-    let done = id != "" && look.?fresh.hasValue() && !look.?fresh.?running.orValue(true)
-    let good = done && look.?fresh.?exit_code.orValue(1) == 0
-    query said = blood_lab.tasks.task_log(req={id=id, lines=5000})
-        when done
-        refresh every 2s
-    let text = done ? said.?fresh.orValue("") : ""
+    let done = id != "" && told == id
+    let good = done && told_state == "succeeded"
+    let text = done ? told_text : ""
+    # That of all ends with a count: without it the task was stopped halfway.
+    let whole = text.trim() != "" && (name != "" || text.contains("repo(s) in "))
+    let silent = failed != "" || id == "" ? "" : trouble != "" ? trouble : done && !whole ? "It ended (" + told_state + ") without saying all that would be pushed." : ""
     # Of all checkouts: which go, and which cannot.
     let going = text.split("\n").filter(l, l.contains(" would push: ") && !l.startsWith("[")).map(l, l.split(" would push: ")[0].trim())
-    let stuck = text.split("\n").filter(l, l.startsWith("✗ "))
+    let merges = text.split("\n").filter(l, l.startsWith("✗ ") && l.contains("it has conflicts that are not solved")).map(l, l.split(":")[0].replace("✗ ", "").trim())
+    let stuck = text.split("\n").filter(l, l.startsWith("✗ ") && !l.contains("it has conflicts that are not solved"))
+    let solve = name != "" && done && !good && text.contains("it has conflicts that are not solved")
     let none = name != "" && text.contains("nothing to push")
     # Of all, those that can go do go, also when others cannot.
-    let ready = text != "" && !none && (name != "" || going.size() > 0) && (good || name == "") && second == "" && !sent
-    let differs = second != "" && text != "" && (text != before || !good)
-    let same = second != "" && text != "" && text == before && good
+    let ready = whole && silent == "" && !none && (name == "" ? going.size() + merges.size() > 0 : good || solve) && second == "" && !sent
+    let same = second != "" && whole && text == before && (good || solve)
+    let differs = second != "" && whole && !same
+    let solver = "an AI agent (claude) on this machine changes the files to solve the conflicts, and commits the merge with all that is staged. You look at it, and push again. It stays as it is when somebody worked on it since, when it is a rebase, and when a file was taken away or renamed, or is a lock file."
     action ask(again: bool) = call blood_lab.repo.repo_push_start(req={name=name, message=message, branch=branch, hotfix=hotfix, force=force, dry_run=true})
         on ok
             if again: set second = result
@@ -58,26 +88,53 @@ component PushQuestion(name: string, branch: string, message: string, hotfix: bo
                 KeyValue [["Branch", branch], ["Message", message.trim() == "" ? "none: hlab makes one when there is something to commit" : message]]
             else
                 KeyValue [["Message", message]]
-                if text != ""
+                if whole
                     KeyValue [[string(going.size()) + " repos go", going.join(", ")]]
             if failed != ""
                 Alert failed tone="danger"
             if changed
                 Alert "It changed since you were asked. Nothing was pushed. This is how it is now:" tone="warning"
-            if done && text != "" && !good
-                Alert (name == "" ? "These cannot be pushed:\n" + stuck.join("\n") : "It cannot be pushed as it is.") tone="warning"
+            if silent != ""
+                Alert silent tone="danger"
+            if solve
+                Alert ("A merge was left open here, with conflicts. Nothing is pushed now. When nobody touched it for 10 minutes, " + solver) tone="warning"
+            elif name != "" && whole && !good
+                Alert "It cannot be pushed as it is." tone="warning"
+            if merges.size() > 0
+                Alert ("In these a merge was left open, with conflicts: " + merges.join(", ") + ". They go along, but are not pushed now. In each that nobody touched for 10 minutes, " + solver) tone="warning"
+            if stuck.size() > 0 && name == ""
+                Alert ("These cannot be pushed:\n" + stuck.join("\n")) tone="warning"
+            if name == "" && (merges + stuck).exists(l, l == "blood_lib" || l == "poraui" || l.startsWith("✗ blood_lib:") || l.startsWith("✗ poraui:"))
+                Alert "The Blood repos are built with blood_lib and poraui. While one of these two is not pushed, no Blood repo is." tone="warning"
             if text != ""
                 LogView text=text height=260
-            elif failed == ""
-                Spinner label=(second != "" ? "Looking whether it is still so" : name == "" ? "Looking at each checkout. This can take a minute" : "Looking what would be pushed")
-            Text ("Every changed file above is committed with this message, and goes to the Forge." + (hotfix ? " Also when the branch is main or integration: it then goes there directly, not by way of development." : "") + (force ? " Also when the branch is protected." : "")) tone=mut
+            elif failed == "" && id == ""
+                Spinner label="Asking hlab"
+            for i in (id == "" || done ? [] : [id]) key i
+                DryRun id=i label=(second != "" ? "Looking whether it is still so" : name == "" ? "Looking at each checkout. This can take a minute" : "Looking what would be pushed")
+                    on answered
+                        set told_text = text
+                        set told_state = state
+                        set told = id
+                    on trouble: set trouble = text
+            if not solve
+                Text ("Every changed file above is committed with this message, and goes to the Forge." + (hotfix ? " Also when the branch is main or integration: it then goes there directly, not by way of development." : "") + (force ? " Also when the branch is protected." : "")) tone=mut
             if name == ""
                 Note "What changes in them from now on goes along."
-            Note "When the Forge has other changes in the same places, an AI agent (claude) on this machine may change the files to solve the conflicts, and commit the result here. That is not pushed: you look at it first."
+            if not solve
+                Note "When the Forge has other changes in the same places, an AI agent (claude) on this machine may change the files to solve the conflicts, and commit the result here. That is not pushed: you look at it first."
         slot actions
             Button "Cancel" tone=quiet disabled=sent
                 on click: emit closed()
-            Button (name == "" ? "Push all" : "Push") tone=(hotfix || force ? "danger" : "primary") solid=true disabled=(not ready)
+            if failed != "" || silent != ""
+                Button "Ask again" disabled=sent
+                    on click
+                        set failed = ""
+                        set trouble = ""
+                        set changed = false
+                        set first = ""
+                        set second = ""
+            Button (name == "" ? "Push all" : solve ? "Let the agent solve it" : "Push") tone=(hotfix || force || solve ? "danger" : "primary") solid=true disabled=(not ready)
                 on click
                     set failed = ""
                     set changed = false
@@ -93,8 +150,10 @@ component RepoCard(r: {name: string, path: string, branch: string, dirty: bool},
     event changed()
     event pull()
     event closed()
-    state branch: string = ""
-    state create: bool = false
+    # A push of this message was started.
+    event pushed(id: string)
+    bind branch: string = ""
+    bind create: bool = false
     state hotfix: bool = false
     state force: bool = false
     state dry: bool = false
@@ -158,7 +217,7 @@ component RepoCard(r: {name: string, path: string, branch: string, dirty: bool},
                 PushQuestion name=r.name branch=asked_branch message=message hotfix=hotfix force=force
                     on started
                         set asking = false
-                        set message = ""
+                        emit pushed(id=id)
                         emit started(id=id)
                     on closed
                         set asking = false
@@ -167,10 +226,16 @@ component RepoCard(r: {name: string, path: string, branch: string, dirty: bool},
 component Repos()
     bind message: string = ""
     bind all_message: string = ""
+    # It can have a login in it, so it is not kept on disk.
+    bind clone_url: string = ""
     event started(id: string)
+    event pushed(id: string, all: bool)
     state side: string = "here" keep
     # The checkout that is open.
     state name: string = "" keep
+    # Where it has to go: of the checkout that is open.
+    state branch: string = "" keep
+    state create: bool = false keep
     # What the last pull said. It stays until it is closed.
     state said_of: string = ""
     state said: string = ""
@@ -183,7 +248,6 @@ component Repos()
     state org: string = "" keep
     state asked_text: string = "" keep
     state asked_org: string = "" keep
-    state clone_url: string = "" keep
     state new_open: bool = false
     state n_repo: string = "" keep
     state n_about: string = "" keep
@@ -260,13 +324,17 @@ component Repos()
                                 on click: set said_of = ""
                         Text said mono=true size=12.5
                 for r in open key r.name
-                    RepoCard r=r pulling=pull.running message<=>message
+                    RepoCard r=r pulling=pull.running message<=>message branch<=>branch create<=>create
+                        on pushed: emit pushed(id=id, all=false)
                         on started: emit started(id=id)
                         on changed: reload repos
                         on pull: pull(name=r.name)
                         on closed: set name = ""
                 Table rows as r key=r.name search=true selected=name
-                    on select: set name = key
+                    on select
+                        if key != name: set branch = ""
+                        if key != name: set create = false
+                        set name = key
                     Col "Repo" by=r.name
                         Text r.name mono=true
                     Col "Branch" by=r.branch filter=true
@@ -280,7 +348,10 @@ component Repos()
                             Button "Pull" size=sm
                                 on click: pull(name=r.name)
                             Button "Open" size=sm
-                                on click: set name = r.name
+                                on click
+                                    if r.name != name: set branch = ""
+                                    if r.name != name: set create = false
+                                    set name = r.name
                     empty
                         EmptyState "No checkouts in the code folder" icon="folder"
         else
@@ -291,15 +362,18 @@ component Repos()
                             on enter
                                 set asked_text = text.trim()
                                 set asked_org = org.trim()
+                                reload found
                     Field "Only of this organisation"
                         TextInput value<=>org placeholder="blood_code" mono=true
                             on enter
                                 set asked_text = text.trim()
                                 set asked_org = org.trim()
+                                reload found
                     Button "Find" tone=primary disabled=(text.trim() == "" && org.trim() == "")
                         on click
                             set asked_text = text.trim()
                             set asked_org = org.trim()
+                            reload found
                     Field "Clone" hint="ORG/NAME or an address"
                         TextInput value<=>clone_url placeholder="blood_code/blood_lab" mono=true
                     Button "Clone" disabled=(clone_url.trim() == "" || clone.running)
@@ -362,7 +436,7 @@ component Repos()
             PushQuestion name="" branch="" message=all_message hotfix=all_hotfix force=all_force
                 on started
                     set all_asking = false
-                    set all_message = ""
+                    emit pushed(id=id, all=true)
                     emit started(id=id)
                 on closed: set all_asking = false
         Modal title="New repo" open=new_open
