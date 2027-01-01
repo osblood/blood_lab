@@ -1,6 +1,6 @@
 # blood_lab (`hlab`)
 
-`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.28`**, including a single-binary CLI, an `rpc_bin.sock` server with ten domains (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
+`blood_lab` (`hlab`) is the ground-up recreation of the Hero workstation tool (`lab`) in **Blood `0.0.29`**, including a single-binary CLI, an `rpc_bin.sock` server with ten domains (`--server`), and a native GPU window `hlab_ui` built with **PoraUI (`poraui.*`)**. Two programs: `hlab` (server and CLI, no window code) and `hlab_ui` (window only).
 
 ## Quick Install
 
@@ -12,7 +12,7 @@ curl -sSfL "https://forge.ourworld.tf/api/v1/repos/blood_code/blood_lab/raw/scri
 
 With `| bash -s -- NAME...` it installs another deployment or some apps, with `--only-hlab` only `hlab`. Also: `--branch NAME`, `--no-start`, `--dry-run`.
 
-**To change the code**, use `| bash -s -- --build`: it gets Blood `0.0.28` and the repos, builds `hlab` here, and ends with `hlab install`. It does so by itself where there is no built `hlab`: on a Mac, and on Linux on arm64. `--pull` and `--force` imply it; `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge. It can be run again at any time.
+**To change the code**, use `| bash -s -- --build`: it gets Blood `0.0.29` and the repos, builds `hlab` here, and ends with `hlab install`. It does so by itself where there is no built `hlab`: on a Mac, and on Linux on arm64. `--pull` and `--force` imply it; `--force` puts local work aside (in `git stash`, or on a branch) and takes the state of the Forge. It can be run again at any time.
 
 ## Deployments
 

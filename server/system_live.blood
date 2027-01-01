@@ -7,7 +7,7 @@ pub layer SystemApi.Live(paths: lab_core.Paths): SystemApi needs { std.sys.Fs, s
             name: lab.NAME,
             version: lab.VERSION,
             commit: lab.COMMIT,
-            blood: "0.0.28",
+            blood: "0.0.29",
         }
     }
 

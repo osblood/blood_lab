@@ -1,6 +1,6 @@
 # Overview and Capabilities
 
-Blood Lab (`hlab`) is the Hero workstation command-line tool, background RPC daemon, and visual control center written in Blood `0.0.28`. It gives developers and Hero operators one consistent interface to install deployments, supervise services, build and repair Blood applications, manage Git and Forgejo repositories, sync AI skills, and inspect encrypted secrets.
+Blood Lab (`hlab`) is the Hero workstation command-line tool, background RPC daemon, and visual control center written in Blood `0.0.29`. It gives developers and Hero operators one consistent interface to install deployments, supervise services, build and repair Blood applications, manage Git and Forgejo repositories, sync AI skills, and inspect encrypted secrets.
 
 ## Two Apps, Three User Surfaces
 

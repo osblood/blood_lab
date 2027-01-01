@@ -1,4 +1,4 @@
-/// `hlab`: Hero workstation CLI and RPC server in Blood 0.0.28. No window code: the window is `hlab_ui`.
+/// `hlab`: Hero workstation CLI and RPC server in Blood 0.0.29. No window code: the window is `hlab_ui`.
 namespace lab
 
 pub const NAME: str = "blood_lab"
@@ -50,7 +50,7 @@ priv layer App(paths: lab_core.Paths, home: str): rpcbin.Handler needs { std.sys
 }
 
 priv fn serve(about: command_line.About) -> u8
-    needs { std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
+    needs { std.os.Libc, std.sys.Signals, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
 {
     let paths = lab_core.paths()
     let home = std.sys.Env.var("HOME") ?? "/tmp"
@@ -77,7 +77,7 @@ priv fn serve(about: command_line.About) -> u8
 }
 
 /// The program's work with its arguments. `bin/` is the root: it grants the machine and the layers.
-pub fn run(given: Vec<str>) -> u8 needs { lab.Inside, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
+pub fn run(given: Vec<str>) -> u8 needs { std.os.Libc, lab.Inside, std.sys.ProcSys, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Fs, std.sys.Poll, std.tasks.Tasks, std.sys.Unix, http.Client } {
 
         let about = about(carried())
         let args = given.clone()

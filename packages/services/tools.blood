@@ -64,8 +64,8 @@ pub fn infocheck(dir: str) -> InfoCheckReport needs { std.sys.Fs } {
 
     if kind == "blood" && has_ws {
         let ws = std.sys.Fs.read_text("$dir/workspace.blood") ?? ""
-        if ws.contains("toolchain: \"0.0.28\"") { passed += 1 }
-        else { issues.push("workspace.blood: expected toolchain \"0.0.28\"") }
+        if ws.contains("toolchain: \"0.0.29\"") { passed += 1 }
+        else { issues.push("workspace.blood: expected toolchain \"0.0.29\"") }
     }
 
     if std.sys.Fs.exists("$dir/services") ?? false {
