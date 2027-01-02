@@ -21,7 +21,7 @@ blood_lab/
 │       │   ├── services/
 │       │   ├── build/
 │       │   └── settings/
-│       └── happs/              # Optional Navigator views (if needed)
+│       └── happs2/             # Screens for the Blood Navigator
 ├── packages/
 │   ├── core/                   # Paths ($HOME/hero), Reporter/JSON output, TOML/config helpers
 │   ├── secrets/                # hero_router binary RPC client (secrets + settings)
