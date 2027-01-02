@@ -43,6 +43,10 @@
 2. **Shared on-disk state contracts:** Both binaries read/write the exact same locations and formats (`~/.claude/skills/.lab-stamp`, `$PATH_VAR/lab/keeps.toml`, `hero_router` secrets, `hero_proc` service registrations), so developers can switch freely command-by-command during testing.
 3. **Gradual alias cutover:** Once M2 passes parity checks on `skills`, `repo`, `secrets`, `service`, and `build`, early adopters can run `blood_lab` as their daily driver while keeping `lab` available as fallback for any dropped legacy commands (`lab user`, `lab check`, `lab tools intent`).
 
+## The rules of a build move into hlab
+
+Today `hlab build` and the build farm both call `make`, and about 8,000 lines of Makefiles in 39 repositories carry the rules. The proposal: each repository says in `hlab.toml` which programs it has, hlab has every rule once, and the Makefile only calls hlab. The counts, the file, the commands and the five steps are in the book *hprovider Specifications*, chapter *Building with hlab* (`blood_os_provider/docs/hprovider_specs/16b_building_with_hlab.md`). Nothing of it is built yet.
+
 ## Verification Gates
 
 Every milestone must pass four gates before landing on `development`:
