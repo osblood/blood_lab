@@ -36,6 +36,11 @@ pub fn make_target(opts: BuildOptions) -> str {
     else { "build" }
 }
 
+/// What a repo with `hlab.toml` is asked for. The tests first: what fails them is not installed. `check` has them already.
+pub fn asked_targets(opts: BuildOptions) -> Vec<str> {
+    if opts.run_tests && !opts.check_only { ["test", make_target(opts)] } else { [make_target(opts)] }
+}
+
 /// Detect whether `dir` is a Blood repo, a Rust repo, or unknown.
 pub fn detect_kind(dir: str) -> RepoKind needs { std.sys.Fs } {
     let has_ws = std.sys.Fs.exists("$dir/workspace.blood") ?? false
@@ -129,7 +134,8 @@ priv fn makefile_has_target(dir: str, target: str) -> bool needs { std.sys.Fs } 
 }
 
 /// Build a native Blood repo at `dir`. Of a known app, `make install` puts its programs in `bin_dir`, and each must be new there.
-pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodApp>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { BuildError } {
+/// With a `hlab.toml` hlab does all of it itself; otherwise `make` does.
+pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodApp>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.tasks.Tasks } fails { BuildError } {
     let log: Vec<str> = []
     match detect_kind(dir) {
         .Rust => fail BuildError { text: "$dir is a Rust repo: hlab builds Blood repos. Use: lab build" },
@@ -138,28 +144,34 @@ pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodA
     }
     let target = make_target(opts)
     let starts = opts.start || opts.restart
-    if std.sys.Fs.exists("$dir/Makefile") ?? false {
+    let recipe: Option<Recipe> = if has_recipe(dir) { .Some(read_recipe(dir)?) } else { .None }
+    if recipe is .Some(_) || (std.sys.Fs.exists("$dir/Makefile") ?? false) {
         let installs = target == "install"
-        if !makefile_has_target(dir, target) {
+        if recipe.is_none() && !makefile_has_target(dir, target) {
             if target != "release" { fail BuildError { text: "$dir has no `make $target`" } }
             target = "build"
         }
         // Tests first: what fails them is not installed. `check` has them already.
-        if opts.run_tests && !opts.check_only {
+        if opts.run_tests && !opts.check_only && recipe.is_none() {
             log.push("→ make test (in $dir)")
             let _ = code_step(dir, "make", ["--no-print-directory", "test"])?
         }
         let before: Vec<u64> = []
         if installs && app is .Some(a) { for b in a.binaries { before.push(inode_of("$bin_dir/$b")) } }
-        log.push("→ make $target (in $dir)")
-        let out = code_step(dir, "env", ["PATH_BIN=$bin_dir", "make", "--no-print-directory", target.clone()])?
-        if !out.trim().is_empty() { log.push(out.trim().clone()) }
+        if recipe is .Some(r) {
+            let site = site_of(dir, bin_dir)
+            take(site, plan(site, r, asked_targets(opts), Ask {})?)?
+        } else {
+            log.push("→ make $target (in $dir)")
+            let out = code_step(dir, "env", ["PATH_BIN=$bin_dir", "make", "--no-print-directory", target.clone()])?
+            if !out.trim().is_empty() { log.push(out.trim().clone()) }
+        }
         if installs && app is .Some(a) {
             for i in 0..a.binaries.len() {
                 let path = "$bin_dir/${a.binaries[i]}"
-                if !is_program(path) { fail BuildError { text: "make install in $dir did not give $path" } }
+                if !is_program(path) { fail BuildError { text: "installing $dir did not give $path" } }
                 // It is a new file and a rename, so the same file means that it was not installed.
-                if inode_of(path) == before[i] { fail BuildError { text: "make install in $dir left the old $path" } }
+                if inode_of(path) == before[i] { fail BuildError { text: "installing $dir left the old $path" } }
                 log.push("✓ installed $path")
             }
         }
@@ -168,6 +180,8 @@ pub fn build_repo(dir: str, opts: BuildOptions, bin_dir: str, app: Option<BloodA
             if app is .Some(a) {
                 if a.server == "" { log.push("${a.app} has no server: nothing to $word") }
                 else { log.push(run_step(dir, "$bin_dir/${a.server}", ["--$word"])?.trim().clone()) }
+            } else if recipe is .Some(r) {
+                for x in r.programs { if x.kind == .Server { log.push(run_step(dir, "$bin_dir/${x.name}", ["--$word"])?.trim().clone()) } }
             } else if makefile_has_target(dir, word) {
                 log.push(run_step(dir, "make", ["--no-print-directory", word])?.trim().clone())
             } else { fail BuildError { text: "$dir has no `make $word`" } }

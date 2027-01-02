@@ -120,7 +120,7 @@ test "old programs go only when the new ones are there, and nothing uses them" {
 }
 
 test "only what is wrong in the code is given to an agent, and a long error is cut" {
-    provide { std.sys.Host } { provide { std.sys.MemFs, Fails("bad `é` code") } {
+    provide { std.sys.Host, std.tasks.PoolTasks } { provide { std.sys.MemFs, Fails("bad `é` code") } {
         std.sys.Fs.make_dir_all("/r")?
         std.sys.write_text("/r/workspace.blood", "Workspace { members: [] }\n")?
         std.sys.write_text("/r/Makefile", "build:\n")?
@@ -140,7 +140,7 @@ test "only what is wrong in the code is given to an agent, and a long error is c
 }
 
 test "a library is checked and not built, for it has no program" {
-    provide { std.sys.Host } { provide { std.sys.MemFs, Runs("") } {
+    provide { std.sys.Host, std.tasks.PoolTasks } { provide { std.sys.MemFs, Runs("") } {
         std.sys.Fs.make_dir_all("/l")?
         std.sys.write_text("/l/package.blood", "Package {\n    name: \"l\"\n    deps: []\n}\n")?
         assert lab_build.build_repo("/l", lab_build.BuildOptions {}, "/bin", .None)?.len() == 2

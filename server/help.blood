@@ -70,13 +70,21 @@ priv fn help_of(cmd: str) -> Option<str> {
   -u, --pull           update the checkout first
   --test               run the tests first; when they fail nothing is installed
   --release            optimized (what is installed always is)
-  --check              types, lint and tests (make check), no build. In lab this is a dry run
+  --check              types, lint and tests (as hlab make check), no build. In lab this is a dry run
   --repair             when the code does not build or a test fails: an AI agent gets the error and changes the
                        code, without asking, and it is built again, at most 5 times. Nothing is committed
   --fix                the same, at most 20 times
   --dry-run            only say what would be done
   --list               the Blood apps there are
   -v, --force, --no-farm, --no-install, --no-pull, --no-test are taken too: it is always so, or usual"),
+        "make" => .Some("hlab make [WORD...] [--dry-run]        in a repo that has hlab.toml
+  Does what the Makefile of each repo did, with the rules in hlab. Alone it lists the words: libs, gen, build,
+  release, windows, web, install, lint, test, check, pictures, docs-check, ..., and what only this repo has.
+  hlab.toml says which programs there are. Words that need each other do each step once.
+  test [PACKAGE...] [-k TEXT] [--guard]   only these packages, only tests with TEXT in the name; --guard finds
+                       each memory fault at once, and is slower
+  --dry-run            only the commands, in order
+  PATH_BIN, LIB_BRANCH, BLOOD_LIB and OSCHEMA_REPO work as with make."),
         "apps" => .Some("hlab apps COMMAND
   list [NAME...] [--json]             the Blood apps: what is installed, what runs
   names

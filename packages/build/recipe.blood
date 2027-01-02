@@ -1,0 +1,186 @@
+/// `hlab.toml`: what there is in a repository. How that is built, tested and installed is in `steps.blood`, once for all.
+/// A name that is not known is refused: a typo must not make a program disappear.
+namespace lab_build
+
+@derive(Eq, Copy)
+pub enum ProgramKind {
+    /// Without a window: the server and the command line.
+    Server,
+    /// With a window: built with the UI libraries.
+    Window,
+    /// For a browser, as WebAssembly: a folder that hero_router gives out.
+    Web,
+}
+
+pub struct Program {
+    pub name: str,
+    /// The folder of its package.
+    pub dir: str,
+    pub kind: ProgramKind = .Server,
+    /// The package with its `main`, when that is not the one in `dir`.
+    pub root: str = "",
+    /// Its folder in services/, when there are more.
+    pub contract: str = "",
+    /// Web: what makes target/web/ui, until hlab can do that for every repo.
+    pub script: str = "",
+}
+
+pub struct Pictures {
+    pub program: str,
+    pub scenes: Vec<str>,
+    pub size: str = "1280x820",
+    /// Of these also a strip of 24 frames.
+    pub strips: Vec<str> = [],
+}
+
+/// What only this repository does.
+pub struct RepoTask {
+    pub name: str,
+    pub line: str,
+    /// What of hlab comes first: `build`, `release`.
+    pub after: Vec<str> = [],
+    /// Programs with their arguments, one after the other.
+    pub run: Vec<Vec<str>>,
+}
+
+pub struct Recipe {
+    pub programs: Vec<Program> = [],
+    pub pictures: Option<Pictures> = .None,
+    pub tasks: Vec<RepoTask> = [],
+    /// `lint = "errors"`: advice of the linter is counted and does not fail. Otherwise all it says does.
+    pub advice_fails: bool = true,
+    /// Tests of what is ours, each memory fault found at once (`blood test --guard`), and not of the shared libraries.
+    pub guard: bool = false,
+}
+
+pub const RECIPE: str = "hlab.toml"
+
+priv fn bad(text: str) -> BuildError { BuildError { text: "$RECIPE: $text" } }
+
+/// Refuses what is not one of `known`.
+priv fn only(v: toml.Value, known: Vec<str>, where_: str) fails { BuildError } {
+    let .Table { entries } = v else { fail bad("$where_ is not a table") }
+    for e in entries { if !known.contains(e.key) { fail bad("$where_ has `${e.key}`; what it can have: ${std.text.join(known, ", ")}") } }
+}
+
+priv fn text_at(v: toml.Value, key: str, where_: str) -> str fails { BuildError } {
+    match v.get(key) {
+        .None => "",
+        .Some(.Str { v: s }) => s.clone(),
+        .Some(_) => fail bad("`$key` of $where_ is not a text"),
+    }
+}
+
+priv fn needed(v: toml.Value, key: str, where_: str) -> str fails { BuildError } {
+    let s = text_at(v, key, where_)?
+    if s.trim() == "" { fail bad("$where_ has no `$key`") }
+    s
+}
+
+priv fn words_of(v: toml.Value, what: str) -> Vec<str> fails { BuildError } {
+    let .Array { items } = v else { fail bad("$what is not a list") }
+    let out: Vec<str> = []
+    for i in items { if i is .Str { v: s } { out.push(s.clone()) } else { fail bad("$what has something that is not a text") } }
+    out
+}
+
+priv fn list_at(v: toml.Value, key: str, where_: str) -> Vec<str> fails { BuildError } {
+    let .Some(x) = v.get(key) else { return [] }
+    words_of(x, "`$key` of $where_")?
+}
+
+/// A folder or file in the repository, and nowhere else.
+priv fn inside(path: str, where_: str) -> str fails { BuildError } {
+    if path.starts_with("/") || path.split("/").contains("..") { fail bad("$where_: $path is not in the repo") }
+    path.clone()
+}
+
+/// A name that can be a file and a word on the command line.
+priv fn plain(name: str, where_: str) -> str fails { BuildError } {
+    for c in name.chars() {
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') { fail bad("$where_: a name has small letters, digits, _ and -, and not: $name") }
+    }
+    if name.starts_with("-") { fail bad("$where_: a name does not begin with -: $name") }
+    name.clone()
+}
+
+priv fn tables(v: toml.Value, key: str) -> Vec<toml.Value> fails { BuildError } {
+    match v.get(key) {
+        .None => [],
+        .Some(.Array { items }) => items.clone(),
+        .Some(_) => fail bad("it is [[$key]], with two"),
+    }
+}
+
+pub fn parse_recipe(text: str) -> Recipe fails { BuildError } {
+    let doc = toml.parse(text) catch { toml.Error { line, msg, .. } => fail bad("line $line: $msg") }
+    only(doc, ["program", "pictures", "task", "lint", "guard"], "the file")?
+    let out = Recipe {}
+    match text_at(doc, "lint", "the file")? {
+        "" | "all" => (),
+        "errors" => { out.advice_fails = false },
+        other => fail bad("lint is all or errors, and not $other"),
+    }
+    match doc.get("guard") {
+        .None => (),
+        .Some(.Bool { v }) => { out.guard = v },
+        .Some(_) => fail bad("guard is true or false"),
+    }
+    for v in tables(doc, "program")? {
+        let name = plain(needed(v, "name", "a program")?, "a program")?
+        only(v, ["name", "dir", "kind", "root", "contract", "script"], name)?
+        for p in out.programs { if p.name == name { fail bad("$name is there twice") } }
+        let kind: ProgramKind = match text_at(v, "kind", name)? {
+            "" | "server" => .Server,
+            "window" => .Window,
+            "web" => .Web,
+            other => fail bad("$name: a kind is server, window or web, and not $other"),
+        }
+        let p = Program {
+            name: name.clone(), dir: inside(needed(v, "dir", name)?, name)?, kind,
+            root: text_at(v, "root", name)?, contract: text_at(v, "contract", name)?, script: inside(text_at(v, "script", name)?, name)?,
+        }
+        if kind == .Web && p.script == "" { fail bad("$name is for a browser and has no `script` that makes target/web/ui") }
+        if kind != .Web && p.script != "" { fail bad("$name: `script` is only for the kind web") }
+        out.programs.push(p)
+    }
+    if out.programs.is_empty() { fail bad("it has no [[program]]") }
+    if doc.get("pictures") is .Some(v) {
+        only(v, ["program", "scenes", "size", "strips"], "[pictures]")?
+        let size = text_at(v, "size", "[pictures]")?
+        let pics = Pictures { program: needed(v, "program", "[pictures]")?, scenes: list_at(v, "scenes", "[pictures]")?, size: if size == "" { "1280x820" } else { size }, strips: list_at(v, "strips", "[pictures]")? }
+        let found = false
+        for p in out.programs { if p.name == pics.program && p.kind == .Window { found = true } }
+        if !found { fail bad("[pictures]: ${pics.program} is no program with a window here") }
+        if pics.scenes.is_empty() { fail bad("[pictures] has no scenes") }
+        for s in pics.scenes { let _ = plain(s, "[pictures]")? }
+        for s in pics.strips { let _ = plain(s, "[pictures]")? }
+        out.pictures = .Some(pics)
+    }
+    for v in tables(doc, "task")? {
+        let name = plain(needed(v, "name", "a task")?, "a task")?
+        let w = "task $name"
+        only(v, ["name", "line", "after", "run"], w)?
+        if is_target(name) { fail bad("$w: hlab has its own `$name`") }
+        for t in out.tasks { if t.name == name { fail bad("$w is there twice") } }
+        let after = list_at(v, "after", w)?
+        for a in after { if !is_target(a) { fail bad("$w: hlab has no `$a` to do first") } }
+        let .Some(.Array { items }) = v.get("run") else { fail bad("$w has no `run`, a list of programs with their arguments") }
+        let run: Vec<Vec<str>> = []
+        for i in items {
+            let one = words_of(i, "a line in `run` of $w")?
+            if one.is_empty() { fail bad("$w has an empty line in `run`") }
+            run.push(one)
+        }
+        if run.is_empty() { fail bad("$w runs nothing") }
+        out.tasks.push(RepoTask { name, line: needed(v, "line", w)?, after, run })
+    }
+    out
+}
+
+pub fn has_recipe(dir: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("$dir/$RECIPE") ?? false }
+
+pub fn read_recipe(dir: str) -> Recipe needs { std.sys.Fs } fails { BuildError } {
+    let text = std.sys.Fs.read_text("$dir/$RECIPE") catch { std.sys.IoError { kind, .. } => fail bad("cannot be read in $dir: $kind"), std.Malformed { .. } => fail bad("is not text") }
+    parse_recipe(text)?
+}

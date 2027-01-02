@@ -1,0 +1,166 @@
+namespace lab_build.recipe_tests
+
+priv const PHOTO: str = "
+[[program]]
+name = \"hphoto\"
+dir = \"server\"
+
+[[program]]
+name = \"hphoto_ui\"
+dir = \"ui\"
+kind = \"window\"
+
+[pictures]
+program = \"hphoto_ui\"
+scenes = [\"menu\"]
+strips = [\"menu\"]
+
+[[task]]
+name = \"swap\"
+line = \"Put it in the place of another\"
+after = [\"release\"]
+run = [[\"scripts/swap.sh\"], [\"echo\", \"done\"]]
+"
+
+priv fn site() -> lab_build.Site {
+    lab_build.Site { dir: "/c/blood_photo", home: "/h", bin: "/h/hero/bin", lib: "/c/blood_lib", oschema: "/c/blood_oschema", blood: "blood", commit: "abc" }
+}
+
+/// A checkout with a server, a window, a library of its own and one of others.
+priv fn checkout() needs { std.sys.Fs } fails { std.sys.IoError } {
+    for d in ["server", "ui", "lib/own", "lib/rpcbin", "services/blood_photo/oschemas", "docs/manual", "integration_test"] { std.sys.Fs.make_dir_all("/c/blood_photo/$d")? }
+    std.sys.write_text("/c/blood_photo/workspace.blood", "Workspace {\n    toolchain: \"0.0.29\"\n    members: [\n        \"server\", \"ui\",\n        // ours: \"lib/no\"\n        \"lib/own\",\n        \"lib/rpcbin\",\n    ]\n}\n")?
+    std.sys.write_text("/c/blood_photo/lib.own", "own\n")?
+    std.sys.write_text("/c/blood_photo/server/package.blood", "Package {\n    name: \"photo_server\"\n    ffi: hero_carried\n}\n")?
+    std.sys.write_text("/c/blood_photo/ui/package.blood", "Package {\n    name: \"hphoto_ui\"\n}\n")?
+    std.sys.write_text("/c/blood_photo/docs/manual/booklet.toml", "")?
+}
+
+priv fn said(text: str, targets: Vec<str>, ask: lab_build.Ask) -> str needs { std.sys.Fs } fails { lab_build.BuildError } {
+    let out: Vec<str> = []
+    for s in lab_build.plan(site(), lab_build.parse_recipe(text)?, targets, ask)? { out.push(s.command()) }
+    std.text.join(out, "\n")
+}
+
+priv fn times(all: str, part: str) -> u64 { all.split(part).len() - 1 }
+
+test "a release: libraries, generated code, the server and the window, in that order, and each once" {
+    provide { std.sys.MemFs } {
+        checkout()?
+        let all = said(PHOTO, ["release", "windows", "build"], lab_build.Ask {})?
+        let order: Vec<str> = ["use.sh .", "write server/stamp.blood", "generator", "oschema gen services/blood_photo/oschemas blood_photo server photo_server", "oschema meta services/blood_photo blood_photo server photo_server abc", "blood build photo_server.main -o target/hphoto", "build_window.py hphoto_ui.main target/hphoto_ui.new"]
+        let at: u64 = 0
+        for o in order { at = all.find_from(o, at) catch { NotFound { .. } => { assert o == ""; 0 } } }
+        assert times(all, "use.sh") == 1 && times(all, "build_window.py") == 1 && times(all, "generator") == 1
+        assert !said(PHOTO, ["build"], lab_build.Ask {})?.contains("blood build photo_server.main -o")
+        assert said(PHOTO, ["build"], lab_build.Ask {})?.contains("blood build --dev photo_server.main -o target/hphoto")
+    }
+}
+
+test "installing renames, and touches the page for a browser only where it is" {
+    let text = "$PHOTO\n[[program]]\nname = \"photo\"\ndir = \"web\"\nkind = \"web\"\nscript = \"scripts/web.py\"\n"
+    provide { std.sys.MemFs } {
+        checkout()?
+        let all = said(text, ["install"], lab_build.Ask {})?
+        assert all.contains("cp target/hphoto /h/hero/bin/hphoto.new\nmv -f /h/hero/bin/hphoto.new /h/hero/bin/hphoto")
+        assert !all.contains("web.py")
+        std.sys.Fs.make_dir_all("/h/hero/var/www/blood_photo/ui")?
+        assert said(text, ["install"], lab_build.Ask {})?.contains("web.py")
+        // The old page stays until the new one is there.
+        assert said(text, ["install-web"], lab_build.Ask {})?.ends_with("mv /h/hero/var/www/blood_photo/ui /h/hero/var/www/blood_photo/ui.prev\nmv /h/hero/var/www/blood_photo/ui.new /h/hero/var/www/blood_photo/ui")
+    }
+}
+
+test "tests are of all there is, of what is ours with guard, or of what was asked" {
+    provide { std.sys.MemFs } {
+        checkout()?
+        assert said(PHOTO, ["test"], lab_build.Ask {})?.ends_with("\nblood test")
+        assert said("guard = true\n$PHOTO", ["test"], lab_build.Ask {})?.ends_with("blood test --guard server ui lib/own")
+        assert said(PHOTO, ["test"], lab_build.Ask { packages: ["lib/own"], filter: "red", guard: true })?.ends_with("blood test --guard lib/own -k red")
+        assert said(PHOTO, ["docs-check"], lab_build.Ask {})? == "hdocs check docs/manual"
+        // Nothing to run is no fault.
+        assert said(PHOTO, ["test-compat"], lab_build.Ask {})? == ""
+    }
+}
+
+test "a task runs after what it needs, and pictures are looked at" {
+    provide { std.sys.MemFs } {
+        checkout()?
+        assert said(PHOTO, ["swap"], lab_build.Ask {})?.ends_with("target/hphoto_ui\nscripts/swap.sh\necho done")
+        let all = said(PHOTO, ["pictures"], lab_build.Ask {})?
+        assert all.contains("target/hphoto_ui --scene menu --theme dark --size 1280x820 --snap target/snaps/menu_dark.png")
+        assert all.contains("--frames 24 --strip target/snaps/menu_light_strip.png") && all.ends_with("look at 4 files")
+        assert (try said(PHOTO, ["nothing"], lab_build.Ask {})).is_err() && (try said(PHOTO, ["web"], lab_build.Ask {})).is_err()
+    }
+}
+
+test "two contracts: it has to say which" {
+    provide { std.sys.MemFs } {
+        checkout()?
+        std.sys.Fs.make_dir_all("/c/blood_photo/services/other/oschemas")?
+        assert (try said(PHOTO, ["gen"], lab_build.Ask {})).is_err()
+        assert said(PHOTO.replace("dir = \"server\"", "dir = \"server\"\ncontract = \"other\""), ["gen"], lab_build.Ask {})?.contains("services/other/oschemas other")
+        assert (try said(PHOTO.replace("dir = \"server\"", "dir = \"server\"\ncontract = \"none\""), ["gen"], lab_build.Ask {})).is_err()
+    }
+}
+
+test "what is wrong in hlab.toml is refused" {
+    let good = "[[program]]\nname = \"a\"\ndir = \"server\"\n"
+    assert lab_build.parse_recipe(good)?.programs.len() == 1
+    for bad in [
+        "", "x = 1\n", "$good$good", "${good}kindd = \"window\"\n", "${good}kind = \"phone\"\n", "${good}kind = \"web\"\n", "${good}script = \"x\"\n",
+        "[[program]]\nname = \"../a\"\ndir = \"server\"\n", "[[program]]\nname = \"a\"\ndir = \"../b\"\n", "[[program]]\nname = \"a\"\ndir = \"/b\"\n", "[program]\nname = \"a\"\n",
+        "${good}[pictures]\nprogram = \"a\"\nscenes = [\"x\"]\n", "${good}[[task]]\nname = \"build\"\nline = \"x\"\nrun = [[\"x\"]]\n",
+        "${good}[[task]]\nname = \"t\"\nline = \"x\"\nrun = [\"x\"]\n", "${good}[[task]]\nname = \"t\"\nline = \"x\"\nrun = []\n", "${good}[[task]]\nname = \"t\"\nline = \"x\"\nafter = [\"no\"]\nrun = [[\"x\"]]\n",
+        "lint = \"none\"\n$good", "guard = 1\n$good",
+    ] { assert (try lab_build.parse_recipe(bad)).is_err() }
+}
+
+test "only findings in our own code count" {
+    let said = "server/a.blood:1:1: advice lint[x] a\nlib/rpcbin/a.blood:1:1: lint[x] b\nlib/own/a.blood:1:1: lint[x] c\nserver/gen/a.blood:1:1: lint[x] d\nall done"
+    assert lab_build.own_findings(said, ["server", "lib/own"]).len() == 2
+}
+
+test "a picture is a PNG of the right width with something in it" {
+    let b = Vec.filled(3000, 0u8)
+    assert !lab_build.is_picture(b, 1280)
+    let head: Vec<u8> = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    for i in 0..8u64 { b[i] = head[i] }
+    b[18] = 5
+    assert lab_build.is_picture(b, 1280) && !lab_build.is_picture(b, 1281)
+}
+
+/// Every program works, but those with one of the words.
+priv layer AllBut(one: str, two: str): std.sys.Process {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        let line = std.text.join(cmd.args, " ")
+        let bad = line.contains(one) || line.contains(two)
+        std.sys.Output { status: .Code(if bad { 1 } else { 0 }), stdout: if bad { "broken: $line" } else { "" }, stderr: "" }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { fail std.sys.io(std.sys.IoKind.NotFound, "") }
+    fn pid() -> u32 { 1 }
+    fn kill(pid: u64, sig: i32) fails { std.os.Errno } { fail std.os.Errno { code: std.os.ESRCH } }
+    fn ignore_sigpipe() { () }
+    fn exit(code: u8) { () }
+}
+
+test "the first step that fails ends it: nothing is installed, and an agent gets only what is wrong in the code" {
+    provide { std.sys.Host, std.tasks.PoolTasks } { provide { std.sys.MemFs } {
+        checkout() ?? ()
+        std.sys.write_text("/c/blood_photo/hlab.toml", PHOTO) ?? ()
+        let opts = lab_build.BuildOptions { install: true }
+        provide { AllBut("main -o target/hphoto", "cp target/") } {
+            match (try lab_build.build_repo("/c/blood_photo", opts, "/bin", .None)) {
+                .Err(lab_build.BuildError { text, in_code }) => { assert in_code && text.contains("main -o target/hphoto") && !text.contains("cp target/") },
+                .Ok(_) => { assert false },
+            }
+        }
+        provide { AllBut("setup.sh", "cp target/") } {
+            match (try lab_build.build_repo("/c/blood_photo", opts, "/bin", .None)) {
+                .Err(lab_build.BuildError { in_code, .. }) => { assert !in_code },
+                .Ok(_) => { assert false },
+            }
+        }
+        provide { AllBut("nothing at all", "nothing at all") } { assert (try lab_build.build_repo("/c/blood_photo", opts, "/bin", .None)).is_ok() }
+    } }
+}

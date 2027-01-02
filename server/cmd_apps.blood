@@ -56,7 +56,7 @@ priv struct BuildAsk { pub steps: lab_build.BuildOptions, pub fast: bool = false
 
 /// Builds, and when it is the code that fails an agent may change it, at most `repairs` times.
 priv fn build_or_repair(p: lab_core.Paths, at: str, opts: lab_build.BuildOptions, app: Option<lab_build.BloodApp>, repairs: u64) -> Vec<str>
-    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { lab_build.BuildError }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { lab_build.BuildError }
 {
     let attempt: u64 = 0
     let before = ""
@@ -84,9 +84,14 @@ priv fn build_or_repair(p: lab_core.Paths, at: str, opts: lab_build.BuildOptions
     []
 }
 
+/// The steps in the checkout of `site`, by its hlab.toml.
+priv fn plan_of(site: lab_build.Site, targets: Vec<str>, ask: lab_build.Ask) -> Vec<lab_build.Step> needs { std.sys.Fs } fails { lab_build.BuildError } {
+    lab_build.plan(site, lab_build.read_recipe(site.dir)?, targets, ask)?
+}
+
 /// Builds one repo, and takes away the old names of its app. True: all went well.
 priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask: BuildAsk) -> bool
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
+    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, std.tasks.Tasks }
 {
     let opts = ask.steps
     let name = if app is .Some(a) { a.app.clone() } else { dir.clone() }
@@ -95,8 +100,16 @@ priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask:
     if ask.dry {
         let steps: Vec<str> = []
         if !(std.sys.Fs.exists(at) ?? false) { steps.push("clone") } else if opts.pull { steps.push("pull") }
-        if opts.run_tests && !opts.check_only { steps.push("make test") }
-        steps.push("make $target")
+        // With a hlab.toml: each command as it would run.
+        if lab_build.has_recipe(at) {
+            let site = lab_build.site_of(at, p.bin)
+            let all = plan_of(site, lab_build.asked_targets(opts), lab_build.Ask {}) catch { lab_build.BuildError { text } => { std.sys.Stdio.eprintln("✗ $name: $text"); return false } }
+            for s in all { command_line.say("  ${s.command()}") }
+            steps.push("do these ${all.len()} steps")
+        } else {
+            if opts.run_tests && !opts.check_only { steps.push("make test") }
+            steps.push("make $target")
+        }
         if ask.repairs > 0 { steps.push("let an agent repair it, at most ${ask.repairs} times") }
         if opts.restart { steps.push(if ask.fast { "kill and start" } else { "restart" }) } else if opts.start { steps.push("start") }
         command_line.say("$name: would ${std.text.join(steps, ", ")} in $at")
@@ -128,11 +141,40 @@ priv fn built(p: lab_core.Paths, dir: str, app: Option<lab_build.BloodApp>, ask:
         if one_service(p, "restart", word, false) != 0 { return false }
     }
     if app is .Some(a) && target == "install" { lab_build.note_installed(p, a); return cleaned(p, a, false) }
+    if target == "install" { command_line.say("✓ installed $name in ${p.bin}"); return true }
     if target != "check" && !lab_build.is_library(at) { command_line.say("✓ built $name in $at/target (--install puts it in ${p.bin})") }
     true
 }
 
-priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+/// `hlab make [WORD...]`: what the Makefile of a repo did, by its hlab.toml.
+priv fn cmd_make(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let p = lab_core.paths()
+    let .Some(o) = read_args("make", args, 1, ["--dry-run", "--guard"], ["-k|--filter"]) else { return 2 }
+    let dir = lab_repo.repo_root(".") ?? (std.sys.Fs.resolve(".") ?? ".")
+    if !lab_build.has_recipe(dir) { return failed("make", "$dir has no ${lab_build.RECIPE}: here it is `make`") }
+    try {
+        let r = lab_build.read_recipe(dir)?
+        if o.words.is_empty() { for l in lab_build.target_lines(r) { command_line.say(l) }; return 0 }
+        let targets: Vec<str> = []
+        let packages: Vec<str> = []
+        for w in o.words {
+            let here = false
+            for t in r.tasks { if t.name == w { here = true } }
+            if here || lab_build.is_target(w) { targets.push(w.clone()) }
+            else if std.sys.Fs.exists("$dir/$w/package.blood") ?? false { packages.push(w.clone()) }
+            else { return usage("make", "`$w` is no target and no package in $dir") }
+        }
+        if (!packages.is_empty() || o.has("--filter") || o.has("--guard")) && targets != ["test"] { return usage("make", "a package, -k and --guard go with `test`") }
+        let site = lab_build.site_of(dir, std.sys.Env.var("PATH_BIN") ?? p.bin)
+        let steps = plan_of(site, targets, lab_build.Ask { packages, filter: o.value("--filter") ?? "", guard: o.has("--guard") })?
+        if o.has("--dry-run") { for s in steps { command_line.say(s.command()) }; return 0 }
+        lab_build.take(site, steps)?
+        command_line.say("✓ ${std.text.join(o.words, " ")}")
+        0
+    } catch { lab_build.BuildError { text, .. } => failed("make", text) }
+}
+
+priv fn cmd_build(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     let p = lab_core.paths()
     let .Some(o) = read_args("build", args, 1, [
         "--check", "--release", "--install", "--no-install", "--start", "--restart", "--fast", "--test", "--no-test",

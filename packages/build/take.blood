@@ -1,0 +1,139 @@
+/// Does the steps of a plan, and looks at the machine for what a plan has to know.
+namespace lab_build
+
+/// The first `name` on the PATH, or nothing.
+priv fn on_path(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    for d in (std.sys.Env.var("PATH") ?? "").split(":") { if d != "" && is_program("$d/$name") { return "$d/$name" } }
+    ""
+}
+
+/// What a plan for `dir` has to know. Programs go to `bin`.
+pub fn site_of(dir: str, bin: str) -> Site needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let blood = blood_bin()
+    let parts = dir.split("/")
+    let beside = dir[0..dir.len() - parts[parts.len() - 1].len()].clone()
+    let clean: Option<str> = try run_step(dir, "git", ["status", "--porcelain"])
+    let commit = if clean is .Some(t) && t.trim() == "" { (run_step(dir, "git", ["rev-parse", "HEAD"]) ?? "").trim().clone() } else { "" }
+    // The UI libraries of the Blood of this repo: the same rule as ui_home in blood_lib/scripts/versions.sh.
+    let ui = std.sys.Env.var("BLOOD_UI_HOME") ?? ui_home(dir, "$home/.local/blood-ui")
+    let old = std.sys.Env.var("PATH") ?? ""
+    Site {
+        dir: dir.clone(), home, bin: bin.clone(),
+        lib: std.sys.Env.var("BLOOD_LIB") ?? "${beside}blood_lib",
+        oschema: std.sys.Env.var("OSCHEMA_REPO") ?? "${beside}blood_oschema",
+        clang: if on_path("clang") == "" && is_program("$ui/bin/ui-clang") { "$ui/bin/ui-clang" } else { "" },
+        path: if blood.starts_with("/") { "${std.path.parent(blood) ?? ""}:$old" } else { old },
+        blood, commit,
+        lib_branch: std.sys.Env.var("LIB_BRANCH") ?? "",
+        ui_run: if is_program("$ui/bin/ui-run") { "$ui/bin/ui-run" } else { "" },
+    }
+}
+
+priv fn ui_home(dir: str, plain: str) -> str needs { std.sys.Fs } {
+    let want = ""
+    for l in (std.sys.Fs.read_text("$dir/workspace.blood") ?? "").lines() { if l.trim().starts_with("toolchain:") && l.split("\"").len() > 2 { want = l.split("\"")[1].clone() } }
+    let has = std.sys.Fs.read_text("$plain/VERSION") ?? ""
+    if want == "" || has == "" || has.contains(" blood-$want ") { plain.clone() } else { "$plain-$want" }
+}
+
+/// `env NAME=VALUE... program args`: with the Blood and the Clang of this machine, and where programs go.
+priv fn in_env(s: Site, prog: str, args: Vec<str>) -> Vec<str> {
+    let all: Vec<str> = ["PATH_BIN=${s.bin}", "PATH=${s.path}"]
+    if s.clang != "" { all.push("BLOOD_CC=${s.clang}") }
+    all.push(prog.clone())
+    for a in args { all.push(a.clone()) }
+    all
+}
+
+/// A program of a step. Shown while it runs, or what it printed comes back.
+priv fn go(s: Site, step: Step, prog: str, args: Vec<str>) -> str needs { std.sys.Process } fails { BuildError } {
+    let c = std.sys.Command { cwd: s.dir.clone(), args: in_env(s, prog, args), timeout_ns: 3_600_000_000_000, ..std.sys.command("env") }
+    if step.live { c.stdout = .Inherit; c.stderr = .Inherit }
+    let out = std.sys.Process.run_status(c) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot run $prog: $kind" } }
+    let text = "${out.stderr}${out.stdout}".trim().clone()
+    if !(out.status is .Code(0)) { fail BuildError { text: "${step.command()}\nfailed in ${s.dir}${if text == "" { "" } else { ":\n$text" }}", in_code: step.in_code } }
+    text
+}
+
+/// The findings in what is ours: not of the libraries of others, and not of what a generator wrote.
+pub fn own_findings(said: str, own: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in said.lines() {
+        if !l.contains("lint[") || l.contains("/gen/") { continue }
+        let other = l.starts_with("lib/")
+        for o in own { if l.starts_with("$o/") { other = false } }
+        if !other { out.push(l.clone()) }
+    }
+    out
+}
+
+/// A PNG that is as wide as asked, and has more in it than one colour.
+pub fn is_picture(b: Vec<u8>, wide: u64) -> bool {
+    if b.len() <= 2048 { return false }
+    let head: Vec<u8> = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    for i in 0..8u64 { if b[i] != head[i] { return false } }
+    let w: u64 = 0
+    for i in 16u64..20 { w = w * 256 + b[i].to_u64() }
+    w >= wide
+}
+
+/// Does one step; gives what there is to say about it.
+priv fn take_one(s: Site, step: Step) -> str needs { std.sys.Fs, std.sys.Process } fails { BuildError } {
+    match step.work {
+        .Run { prog, args } => go(s, step, prog, args)?,
+        .Text { file, text } => {
+            let path = "${s.dir}/$file"
+            if (std.sys.Fs.read_text(path) ?? "") != text { std.sys.write_text(path, text) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot write $path: $kind" } } }
+            ""
+        },
+        .Lint { own, advice_fails } => {
+            // It fails when it finds something; what counts is where.
+            let c = std.sys.Command { cwd: s.dir.clone(), args: in_env(s, s.blood, ["lint"]), timeout_ns: 1_800_000_000_000, ..std.sys.command("env") }
+            let out = std.sys.Process.run_status(c) catch { std.sys.IoError { kind, .. } => fail BuildError { text: "cannot run blood lint: $kind" } }
+            let said = "${out.stdout}${out.stderr}"
+            let ours = own_findings(said, own)
+            let count: u64 = 0
+            let wrong: Vec<str> = []
+            for l in ours { if !advice_fails && l.contains(" advice lint[") { count += 1 } else { wrong.push(l.clone()) } }
+            if !wrong.is_empty() { fail BuildError { text: std.text.join(wrong, "\n"), in_code: true } }
+            // Code that cannot be read has no findings, and is not good.
+            if !(out.status is .Code(0)) && !said.contains("lint[") { fail BuildError { text: "blood lint failed in ${s.dir}:\n${said.trim()}", in_code: true } }
+            if count > 0 { "$count times advice, see: blood lint" } else { "" }
+        },
+        .Seen { files, wide } => {
+            let wrong: Vec<str> = []
+            for f in files {
+                let b = std.sys.Fs.read("${s.dir}/$f") ?? []
+                if !is_picture(b, wide) { wrong.push(f.clone()) }
+            }
+            if !wrong.is_empty() { fail BuildError { text: "no good pictures: ${std.text.join(wrong, ", ")}", in_code: true } }
+            ""
+        },
+    }
+}
+
+/// Does the steps in order, and says each before it is done. The first that fails ends it.
+pub fn take(s: Site, steps: Vec<Step>) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { BuildError } {
+    let i: u64 = 0
+    while i < steps.len() {
+        // Those that may run beside each other, four at a time.
+        let end = i
+        while end < steps.len() && steps[end].beside { end += 1 }
+        if end > i {
+            let some = steps.slice(i, end)
+            let all = std.tasks.all_n(some.len(), 4) { n => try take_one(s, some[n]) }
+            if all is .Err(BuildError { text, in_code }) { fail BuildError { text: text.clone(), in_code } }
+            i = end
+            continue
+        }
+        let step = steps[i].clone()
+        i += 1
+        if step.say != "" { std.sys.Stdio.write_out("→ ${step.say}\n") ?? () }
+        let said = take_one(s, step) catch { BuildError { text, in_code } => {
+            if !step.soft { fail BuildError { text, in_code } }
+            text
+        } }
+        if said != "" { std.sys.Stdio.write_out("$said\n") ?? () }
+    }
+}

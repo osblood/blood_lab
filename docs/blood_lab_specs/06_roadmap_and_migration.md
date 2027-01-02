@@ -45,7 +45,7 @@
 
 ## The rules of a build move into hlab
 
-Today `hlab build` and the build farm both call `make`, and about 8,000 lines of Makefiles in 39 repositories carry the rules. The proposal: each repository says in `hlab.toml` which programs it has, hlab has every rule once, and the Makefile only calls hlab. The counts, the file, the commands and the five steps are in the book *hprovider Specifications*, chapter *Building with hlab* (`blood_os_provider/docs/hprovider_specs/16b_building_with_hlab.md`). Nothing of it is built yet.
+Today `hlab build` and the build farm both call `make`, and about 8,000 lines of Makefiles in 39 repositories carry the rules. The proposal: each repository says in `hlab.toml` which programs it has, hlab has every rule once, and the Makefile only calls hlab. The counts, the file, the commands and the five steps are in the book *hprovider Specifications*, chapter *Building with hlab* (`blood_os_provider/docs/hprovider_specs/16b_building_with_hlab.md`). The first two steps are built: hlab does all of it for a repository with `hlab.toml` (`packages/build`: `recipe`, `steps`, `take`), and `blood_photo`, `blood_navigator` and `blood_system_sal` have one. Next is the build farm; until then these three keep their Makefile.
 
 ## Verification Gates
 

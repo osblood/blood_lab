@@ -44,7 +44,7 @@ priv struct Bring { pub pull: bool, pub start: bool, pub dry: bool }
 
 /// Gets one app, builds it when what is installed is not the newest, and lets its service use it. True: all went well.
 priv fn brought(p: lab_core.Paths, a: lab_build.BloodApp, how: Bring) -> bool
-    needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
+    needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio }
 {
     if kept_tag(p, a) is .Some(tag) { command_line.say("  ${a.app} is kept at $tag: left as it is (hlab keep clear ${a.repo})"); return true }
     if lab_build.rust_one(p, a) is .Some(old) { command_line.say("  $old does the work of ${a.app} here: left as it is. In its place: make take-over in ${a.repo}"); return true }
@@ -85,7 +85,7 @@ priv fn members_or_say(cmd: str, words: Vec<str>) -> Option<Vec<str>> needs { st
     }
 }
 
-priv fn cmd_install(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+priv fn cmd_install(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
     let .Some(o) = read_args("install", args, 1, ["-u|--pull", "--no-start", "--dry-run"], []) else { return 2 }
     let .Some(names) = members_or_say("install", if o.words.is_empty() { [lab_build.USUAL] } else { o.words.clone() }) else { return 2 }
     let p = lab_core.paths()
@@ -127,7 +127,7 @@ priv fn part_brought(p: lab_core.Paths, x: lab_build.ExtraPart, how: Bring) -> b
     } catch { lab_build.BuildError { text, .. } => { std.sys.Stdio.eprintln("✗ ${x.name}: $text"); false } }
 }
 
-priv fn cmd_update(args: Vec<str>) -> u8 needs { std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
+priv fn cmd_update(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.ProcSys, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix, std.sys.Process, std.sys.Stdio } {
     let .Some(o) = read_args("update", args, 1, ["--no-self", "--dry-run"], []) else { return 2 }
     let p = lab_core.paths()
     let names: Vec<str> = []

@@ -70,7 +70,7 @@ Everyday build patterns from the CLI:
 # Build the current checkout into target/ only (changes nothing in ~/hero/bin)
 hlab build
 
-# Run types, lint, and tests (make check) without producing a binary
+# Run types, lint, and tests without producing a binary
 hlab build hdocs --check
 
 # Pull latest, run unit tests, install to ~/hero/bin, and restart if running
@@ -89,6 +89,54 @@ hlab build hboard --fix        # up to 20 automated repair attempts
 ```
 
 When `--repair` or `--fix` fixes a failing build or test, `hlab` leaves the edits uncommitted so you can review them with `git diff` before committing.
+
+## A Repo With `hlab.toml`: No Rules in the Makefile
+
+A repo can say in one small file, `hlab.toml`, which programs it has. Then `hlab` builds it itself, without `make`, with rules that stand once in `hlab` and are tested there. Repos without that file go on with their Makefile.
+
+```toml
+[[program]]
+name = "hphoto"
+dir  = "server"
+
+[[program]]
+name = "hphoto_ui"
+dir  = "ui"
+kind = "window"        # server (the usual one), window, or web
+
+[pictures]
+program = "hphoto_ui"
+scenes  = ["menu", "blend", "editor"]
+
+[[task]]               # what only this repo does
+name  = "take-over"
+line  = "Put it in the place of the Rust service"
+after = ["release"]
+run   = [["scripts/place.sh", "take"]]
+```
+
+`hlab build` and all its options work as before. What else a Makefile did is `hlab make WORD`:
+
+```bash
+hlab make                      # what this repo can do
+hlab make check                # generated code, lint, tests and types
+hlab make test lib/happ -k red # one package, and only tests with "red" in the name
+hlab make web                  # the program for a browser
+hlab make pictures             # each scene, light and dark, and whether they are good
+hlab make install --dry-run    # the commands, in order, and nothing is done
+```
+
+| In `hlab.toml` | |
+|---|---|
+| `[[program]]` | `name` and `dir`, the folder of its package. `kind`. `root`: the package with `main`, when it is another. `contract`: its folder in `services/`, when there are more. `script`: for `web`, what makes `target/web/ui` |
+| `[pictures]` | `program`, `scenes`, `size` (1280x820), and `strips`: scenes that move |
+| `[[task]]` | `name`, `line`, `run`: programs with their arguments, and `after`: what of hlab comes first |
+| `guard` | `true`: the tests are those of its own packages, with `blood test --guard`. Otherwise all tests, those of the shared libraries too |
+| `lint` | `"errors"`: advice of the linter is counted and does not fail |
+
+A word that `hlab.toml` cannot have is refused, so a typo does not make a program disappear. The schemas, the libraries in `lib.own`, the books in `docs/` and `integration_test/run.sh` are found by themselves. It is `hlab make check` and not `hlab check`, because `check`, `test` and `do` are commands of the Rust `lab`.
+
+Three repos have it today: `blood_photo`, `blood_navigator` and `blood_system_sal`. Their Makefiles are still there, because the build farm calls `make`.
 
 ## Managing Installed Blood Apps and Legacy Cleanup
 

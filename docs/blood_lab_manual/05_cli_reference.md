@@ -43,6 +43,7 @@ Every `hlab` subcommand supports `--help` (`hlab COMMAND --help`) and never muta
 | Command | Purpose and Key Options |
 |---|---|
 | `hlab build [NAME...\|--all]` | Build Blood repos locally into `target/` (defaults to `.`). `NAME` may be an app, repo, path, or deployment. Options: `--install`, `--start`, `--restart`, `--fast`, `-u`/`--pull`, `--test`, `--release`, `--check`, `--repair` (max 5 AI retries), `--fix` (max 20 AI retries), `--dry-run`, `--list` (`--json`). |
+| `hlab make [WORD...] [-k TEXT] [--guard] [--dry-run]` | In a repo with `hlab.toml`: what its Makefile did, by the rules in hlab (`test`, `lint`, `check`, `web`, `pictures`, `install`, ... and its own tasks). Without a word: the list. |
 | `hlab apps list [NAME...] [--json]` | Show canonical Blood apps, repos, `hero_proc` states, installed/missing binaries, and legacy names. |
 | `hlab apps names` | Print canonical app names, one per line. |
 | `hlab apps clean [NAME...] [--dry-run]` | Migrate legacy `hero_proc` names and delete superseded binaries after replacements are installed. |

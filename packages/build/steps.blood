@@ -1,0 +1,364 @@
+/// How a repository with `hlab.toml` is built: every rule once. `plan` only says which steps there are, and changes
+/// nothing; `take` does them. So `--dry-run` shows what would really be done.
+namespace lab_build
+
+/// What `hlab make` can do in each repository, and the old words of the Makefiles for it.
+priv const TARGETS: str = "
+libs|the Blood libraries and the tools, what is missing or old
+gen|gen/ from the schemas, and what goes in the program
+build|all programs, fast to build; not those for a browser
+release|the same, optimized
+windows|only the programs with a window
+web|only the programs for a browser
+install|release, and put them in ~/hero/bin; the page for a browser too where it is installed
+install-web|the page for a browser, where hero_router gives it out
+gen-check|fails when gen/ or lib/ is not what it is made from
+lint|what the linter says of our own code
+test|tests that need no running service; PACKAGE... for some, -k TEXT for some names
+check|gen, gen-check, lint, test and types: good before a push
+test-integration|integration_test/run.sh, against what runs here
+test-compat|compatibility_test/run.sh, Blood beside Rust
+test-all|check, test-integration and test-compat
+pictures|each scene of the window, light and dark, in target/snaps
+docs-check|the books in docs/
+docs-build|the same as PDF and ebook
+libs-pushed|fails when a library that this needs is not pushed
+"
+
+priv fn targets() -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for l in TARGETS.trim().lines() { let h = l.split("|"); out.push((h[0].clone(), h[1].clone())) }
+    out
+}
+
+priv fn target_of(word: str) -> str {
+    match word { "app" | "ui" => "windows", "snap" => "pictures", _ => word.clone() }
+}
+
+pub fn is_target(word: str) -> bool {
+    for t in targets() { if t.0 == target_of(word) { return true } }
+    false
+}
+
+/// The list for a person: what hlab does everywhere, then what only this repository has.
+pub fn target_lines(r: Recipe) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in targets() { out.push("  ${lab_core.pad_right(t.0, 17)} ${t.1}") }
+    if !r.tasks.is_empty() { out.push(""); out.push("Only here:") }
+    for t in r.tasks { out.push("  ${lab_core.pad_right(t.name, 17)} ${t.line}") }
+    out
+}
+
+/// What of the machine and the checkout the plan has to know.
+pub struct Site {
+    pub dir: str,
+    pub home: str,
+    /// Where programs go.
+    pub bin: str,
+    /// `blood_lib` and `blood_oschema`.
+    pub lib: str,
+    pub oschema: str,
+    pub blood: str,
+    /// Set when the machine has no Clang of its own.
+    pub clang: str = "",
+    /// Empty when something is not committed: another name would be a lie.
+    pub commit: str = "",
+    pub path: str = "",
+    /// `LIB_BRANCH`: first put blood_lib on that branch.
+    pub lib_branch: str = "",
+    /// Starts a program with a window; empty when it needs no help.
+    pub ui_run: str = "",
+}
+
+pub struct Ask {
+    pub packages: Vec<str> = [],
+    pub filter: str = "",
+    pub guard: bool = false,
+}
+
+pub enum Work {
+    Run { prog: str, args: Vec<str> },
+    /// Written only when it is another text, so that nothing is built again for it.
+    Text { file: str, text: str },
+    /// The findings of `blood lint` in what is ours.
+    Lint { own: Vec<str>, advice_fails: bool },
+    /// Are these PNG files that show something?
+    Seen { files: Vec<str>, wide: u64 },
+}
+
+pub struct Step {
+    pub say: str,
+    pub work: Work,
+    /// It fails because of the code: an agent can mend it.
+    pub in_code: bool = false,
+    /// Its failure is said and is no failure.
+    pub soft: bool = false,
+    /// What it prints is for a person who is waiting: shown at once.
+    pub live: bool = false,
+    /// May run beside the steps next to it that say so too.
+    pub beside: bool = false,
+}
+
+priv struct Plan { site: Site, r: Recipe, ask: Ask, done: Vec<str> = [], steps: Vec<Step> = [] }
+
+priv fn run(say: str, prog: str, args: Vec<str>) -> Step { Step { say: say.clone(), work: .Run { prog: prog.clone(), args: args.clone() } } }
+priv fn code(say: str, prog: str, args: Vec<str>) -> Step { Step { in_code: true, ..run(say, prog, args) } }
+
+priv fn package_name(dir: str) -> str needs { std.sys.Fs } fails { BuildError } {
+    let text = std.sys.Fs.read_text("$dir/package.blood") catch { _ => fail BuildError { text: "$dir has no package.blood" } }
+    for l in text.lines() {
+        let t = l.trim()
+        if t.starts_with("name:") && t.split("\"").len() > 2 { return t.split("\"")[1].clone() }
+    }
+    fail BuildError { text: "$dir/package.blood has no name" }
+}
+
+priv fn root_of(p: Plan, x: Program) -> str needs { std.sys.Fs } fails { BuildError } {
+    if x.root != "" { x.root.clone() } else { package_name("${p.site.dir}/${x.dir}")? }
+}
+
+/// The folder in services/ with the schemas of a server, or nothing when it has none.
+priv fn contract_of(p: Plan, x: Program) -> str needs { std.sys.Fs } fails { BuildError } {
+    let top = "${p.site.dir}/services"
+    if x.contract != "" {
+        if !(std.sys.Fs.exists("$top/${x.contract}/oschemas") ?? false) { fail BuildError { text: "$RECIPE: ${x.name}: services/${x.contract} has no oschemas" } }
+        return x.contract.clone()
+    }
+    let found: Vec<str> = []
+    for e in std.sys.Fs.list(top) ?? [] { if std.sys.Fs.exists("$top/${e.name}/oschemas") ?? false { found.push(e.name.clone()) } }
+    if found.len() > 1 { fail BuildError { text: "$RECIPE: say with `contract` which one in services/ is of ${x.name}" } }
+    if found.is_empty() { "" } else { found[0].clone() }
+}
+
+/// The libraries in lib/ that are written here, by lib.own.
+priv fn own_libs(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for l in (std.sys.Fs.read_text("$dir/lib.own") ?? "").lines() {
+        let w = l.trim()
+        if w != "" && !w.starts_with("#") { out.push("lib/${std.text.split_whitespace(w)[0]}") }
+    }
+    out
+}
+
+/// The packages that are written here, as folders: all of the workspace but the libraries of others.
+pub fn own_packages(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("$dir/workspace.blood") ?? ""
+    let libs = own_libs(dir)
+    let out: Vec<str> = []
+    let at = text.find("members:") ?? return out
+    let end = text.find_from("]", at) ?? text.len()
+    for l in text[at..end].lines() {
+        let code = l.split("//")[0].clone()
+        let parts = code.split("\"")
+        let i: u64 = 1
+        while i < parts.len() {
+            let m = parts[i].clone()
+            if m != "" && (!m.starts_with("lib/") || libs.contains(m)) { out.push(m) }
+            i += 2
+        }
+    }
+    out
+}
+
+priv fn exists(p: Plan, rel: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists("${p.site.dir}/$rel") ?? false }
+
+/// Newer than `of`, or there when `of` is not.
+priv fn is_newer(file: str, of: str) -> bool needs { std.sys.Fs } {
+    let f = std.sys.Fs.stat(file) ?? return false
+    let o = std.sys.Fs.stat(of) ?? return true
+    f.modified.ns > o.modified.ns
+}
+
+/// Copied beside it and then renamed: a program that runs is never written over.
+priv fn put(mut p: Plan, from: str, to: str, say: str) {
+    p.steps.push(run(say, "cp", [from.clone(), "$to.new"]))
+    p.steps.push(run("", "mv", ["-f", "$to.new", to.clone()]))
+}
+
+priv fn windows(mut p: Plan) needs { std.sys.Fs } fails { BuildError } {
+    need(mut p, "libs")?
+    for x in p.r.programs.clone() {
+        if x.kind != .Window { continue }
+        let entry = "${root_of(p, x)?}.main"
+        p.steps.push(run("", "mkdir", ["-p", "target"]))
+        p.steps.push(code("window ${x.name}", "${p.site.lib}/scripts/build_window.py", [entry, "target/${x.name}.new"]))
+        p.steps.push(run("", "mv", ["-f", "target/${x.name}.new", "target/${x.name}"]))
+    }
+}
+
+priv fn programs(mut p: Plan, quick: bool) needs { std.sys.Fs } fails { BuildError } {
+    need(mut p, "gen")?
+    for x in p.r.programs.clone() {
+        if x.kind != .Server { continue }
+        let args: Vec<str> = ["build"]
+        if quick { args.push("--dev") }
+        for a in ["${root_of(p, x)?}.main", "-o", "target/${x.name}"] { args.push(a.clone()) }
+        p.steps.push(code("program ${x.name}${if quick { ", for debug" } else { "" }}", p.site.blood, args))
+    }
+    need(mut p, "windows")?
+}
+
+priv fn has_kind(p: Plan, k: ProgramKind) -> bool { for x in p.r.programs { if x.kind == k { return true } }; false }
+
+/// The folder that hero_router gives out at /local/<repo>/ui/.
+priv fn www(p: Plan) -> str {
+    let parts = p.site.dir.split("/")
+    "${p.site.home}/hero/var/www/${parts[parts.len() - 1]}"
+}
+
+priv fn books(p: Plan) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list("${p.site.dir}/docs") ?? [] { if exists(p, "docs/${e.name}/booklet.toml") { out.push("docs/${e.name}") } }
+    out.sort()
+    out
+}
+
+/// One picture, or a strip of them. It needs no screen.
+priv fn picture(p: Plan, x: Pictures, scene: str, theme: str, more: Vec<str>) -> Step {
+    let words: Vec<str> = []
+    if p.site.ui_run != "" { words.push(p.site.ui_run.clone()) }
+    for a in ["target/${x.program}", "--scene", scene.clone(), "--theme", theme.clone(), "--size", x.size.clone()] { words.push(a.clone()) }
+    for a in more { words.push(a.clone()) }
+    let args: Vec<str> = [words[i].clone() for i in 1..words.len()]
+    Step { beside: true, ..code("", words[0], args) }
+}
+
+priv fn pictures(mut p: Plan) needs { std.sys.Fs } fails { BuildError } {
+    let .Some(x) = p.r.pictures.clone() else { fail BuildError { text: "$RECIPE has no [pictures]" } }
+    need(mut p, "windows")?
+    p.steps.push(run("", "mkdir", ["-p", "target/snaps"]))
+    let wide = std.num.parse_u64(x.size.split("x")[0]) catch { _ => fail bad("[pictures]: a size is like 1280x820, and not ${x.size}") }
+    let files: Vec<str> = []
+    for s in x.scenes { for t in ["light", "dark"] { let f = "target/snaps/${s}_$t.png"; p.steps.push(picture(p, x, s, t, ["--snap", f.clone()])); files.push(f) } }
+    for s in x.strips { for t in ["light", "dark"] { let f = "target/snaps/${s}_${t}_strip.png"; p.steps.push(picture(p, x, s, t, ["--frames", "24", "--strip", f.clone()])); files.push(f) } }
+    p.steps.push(Step { say: "${files.len()} pictures", work: .Seen { files, wide }, in_code: true })
+}
+
+/// Puts the steps of `target` in the plan, after what it needs. What is in it already is not done twice.
+priv fn need(mut p: Plan, target: str) needs { std.sys.Fs } fails { BuildError } {
+    if p.done.contains(target) { return }
+    p.done.push(target.clone())
+    let s = p.site.clone()
+    match target {
+        "libs" => {
+            if s.lib_branch != "" { p.steps.push(run("blood_lib on ${s.lib_branch}", "${s.lib}/scripts/branch.sh", [s.lib_branch.clone()])) }
+            p.steps.push(run("libraries", "${s.lib}/scripts/setup.sh", [".", "quiet"]))
+            p.steps.push(run("", "${s.lib}/scripts/use.sh", ["."]))
+            // A new checkout does not have the packages of package.lock yet.
+            if exists(p, "package.lock") && !is_newer("${s.dir}/target/.fetched", "${s.dir}/package.lock") {
+                p.steps.push(run("", "mkdir", ["-p", "target"]))
+                p.steps.push(run("packages of package.lock", s.blood, ["pkg", "fetch"]))
+                p.steps.push(run("", "touch", ["target/.fetched"]))
+            }
+        },
+        "gen" => {
+            need(mut p, "libs")?
+            let first = true
+            for x in p.r.programs.clone() {
+                if x.kind != .Server { continue }
+                let c = contract_of(p, x)?
+                let pkg = package_name("${s.dir}/${x.dir}")?
+                p.steps.push(Step { say: "", work: .Text { file: "${x.dir}/stamp.blood", text: "/// Written by make: empty when something was not committed.\nnamespace $pkg\n\npub const COMMIT: str = \"${s.commit}\"\n" } })
+                if c == "" { continue }
+                if first { p.steps.push(run("the generator of schemas", "make", ["--no-print-directory", "-C", s.oschema.clone(), "generator"])); first = false }
+                let tool = "${s.oschema}/target/bin/oschema"
+                p.steps.push(code("gen/ of ${x.name}", tool, ["gen", "services/$c/oschemas", c.clone(), x.dir.clone(), pkg.clone()]))
+                // All of services/<contract> goes in the program, when its package.blood asks for that.
+                if (std.sys.Fs.read_text("${s.dir}/${x.dir}/package.blood") ?? "").contains("hero_carried") {
+                    p.steps.push(code("", tool, ["meta", "services/$c", c.clone(), x.dir.clone(), pkg, s.commit.clone()]))
+                }
+            }
+        },
+        "build" => programs(mut p, true)?,
+        "release" => programs(mut p, false)?,
+        "windows" => windows(mut p)?,
+        "web" => {
+            if !has_kind(p, .Web) { fail BuildError { text: "$RECIPE has no program of the kind web" } }
+            need(mut p, "libs")?
+            for x in p.r.programs.clone() { if x.kind == .Web { p.steps.push(code("page ${x.name}", "./${x.script}", [])) } }
+        },
+        "install" => {
+            need(mut p, "release")?
+            p.steps.push(run("", "mkdir", ["-p", s.bin.clone()]))
+            for x in p.r.programs.clone() { if x.kind != .Web { put(mut p, "target/${x.name}", "${s.bin}/${x.name}", "install ${x.name}") } }
+            // A page that is older does not know all that the programs of today ask: both are always of the same source.
+            if has_kind(p, .Web) && (std.sys.Fs.exists("${www(p)}/ui") ?? false) { need(mut p, "install-web")? }
+        },
+        "install-web" => {
+            need(mut p, "web")?
+            let w = www(p)
+            p.steps.push(run("", "mkdir", ["-p", w.clone()]))
+            p.steps.push(run("", "rm", ["-rf", "$w/ui.new"]))
+            p.steps.push(run("install the page in $w/ui", "cp", ["-r", "target/web/ui", "$w/ui.new"]))
+            p.steps.push(run("", "rm", ["-rf", "$w/ui.prev"]))
+            if std.sys.Fs.exists("$w/ui") ?? false { p.steps.push(run("", "mv", ["$w/ui", "$w/ui.prev"])) }
+            p.steps.push(run("", "mv", ["$w/ui.new", "$w/ui"]))
+        },
+        "gen-check" => {
+            need(mut p, "libs")?
+            for x in p.r.programs.clone() {
+                if x.kind != .Server { continue }
+                let c = contract_of(p, x)?
+                if c != "" { p.steps.push(code("gen/ of ${x.name} is right", "${s.oschema}/target/bin/oschema", ["check", "services/$c/oschemas", c.clone(), x.dir.clone(), package_name("${s.dir}/${x.dir}")?])) }
+            }
+            p.steps.push(run("lib/ is right", "${s.lib}/scripts/use.sh", [".", "check"]))
+        },
+        "lint" => {
+            need(mut p, "gen")?
+            p.steps.push(Step { say: "lint", work: .Lint { own: own_packages(s.dir), advice_fails: p.r.advice_fails }, in_code: true })
+        },
+        "test" => {
+            need(mut p, "gen")?
+            let args: Vec<str> = ["test"]
+            if p.r.guard || p.ask.guard { args.push("--guard") }
+            // Usually all there is, the shared libraries too: what is theirs can break here.
+            let some = if p.ask.packages.is_empty() && p.r.guard { own_packages(s.dir) } else { p.ask.packages.clone() }
+            for o in some { args.push(o.clone()) }
+            if p.ask.filter != "" { args.push("-k"); args.push(p.ask.filter.clone()) }
+            p.steps.push(code("test ${if some.is_empty() { "all" } else { std.text.join(some, " ") }}", s.blood, args))
+        },
+        "check" => {
+            for t in ["gen", "gen-check", "lint", "test"] { need(mut p, t)? }
+            p.steps.push(code("types", s.blood, ["--all-errors", "check"]))
+        },
+        "test-integration" | "test-compat" => {
+            let f = if target == "test-compat" { "compatibility_test/run.sh" } else { "integration_test/run.sh" }
+            if exists(p, f) { p.steps.push(Step { live: true, ..code(f, "./$f", []) }) }
+        },
+        "test-all" => for t in ["check", "test-integration", "test-compat"] { need(mut p, t)? },
+        "pictures" => pictures(mut p)?,
+        "docs-check" => for b in books(p) { p.steps.push(run("book $b", "hdocs", ["check", b.clone()])) },
+        "docs-build" => for b in books(p) { p.steps.push(run("book $b", "hdocs", ["build", b.clone(), "--strict"])) },
+        "libs-pushed" => {
+            need(mut p, "libs")?
+            p.steps.push(run("the libraries are pushed", "${s.lib}/scripts/use.sh", [".", "pushed"]))
+        },
+        _ => {
+            let task: Option<RepoTask> = .None
+            for t in p.r.tasks { if t.name == target { task = .Some(t.clone()) } }
+            let .Some(t) = task else { fail BuildError { text: "does not know `$target` in ${s.dir}. What there is: hlab make" } }
+            for a in t.after { need(mut p, target_of(a))? }
+            for line in t.run {
+                let args: Vec<str> = [line[i].clone() for i in 1..line.len()]
+                p.steps.push(Step { live: true, ..run(std.text.join(line, " "), line[0], args) })
+            }
+        },
+    }
+}
+
+/// The steps for these words, in order.
+pub fn plan(site: Site, r: Recipe, targets: Vec<str>, ask: Ask) -> Vec<Step> needs { std.sys.Fs } fails { BuildError } {
+    let p = Plan { site: site.clone(), r: r.clone(), ask: ask.clone() }
+    for t in targets { need(mut p, target_of(t))? }
+    p.steps.clone()
+}
+
+/// What is said of a step that has no words of its own: what it runs.
+pub fn Step.command(s: Step) -> str {
+    match s.work {
+        .Run { prog, args } => if args.is_empty() { prog.clone() } else { "$prog ${std.text.join(args, " ")}" },
+        .Text { file, .. } => "write $file, when it is another text",
+        .Lint { .. } => "blood lint, without lib/ of others and gen/",
+        .Seen { files, .. } => "look at ${files.len()} files",
+    }
+}

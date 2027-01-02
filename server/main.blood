@@ -9,6 +9,7 @@ priv const OWN: str = "
   The same words as `lab`, for Blood repos. Of each command: hlab COMMAND --help
 
   build [NAME...|--all]    build Blood repos; --install, --restart, --pull, --test, --check
+  make [WORD...]           in a repo with hlab.toml, what its Makefile did: test, lint, check, web, ...; alone: the list
   service NAME VERB        status, start, stop, restart, kill, logs; `services` lists all
   repo COMMAND             list, status, path, pull, commit, push, branch, clone, find, info, new, delete
   secrets COMMAND          status, list, get, show, set, delete, exists, unlock
@@ -109,6 +110,7 @@ pub fn run(given: Vec<str>) -> u8 needs { std.os.Libc, lab.Inside, std.sys.ProcS
             "skills" => cmd_skills(args),
             "repo" => cmd_repo(args),
             "build" => cmd_build(args),
+            "make" => cmd_make(args),
             "apps" => cmd_apps(args),
             "deployments" => cmd_deployments(args),
             "install" => cmd_install(args),
